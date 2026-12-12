@@ -318,6 +318,75 @@ def analyse(dues, attach, orphans, inv_dates, as_of: date, call_after_days: int 
 
 
 # ---------------------------------------------------------------------------
+# GST / GSTR-2B PLAYBOOK : input-tax-credit (ITC) rescue
+# A purchase invoice that is NOT in the supplier's GSTR-2B blocks our ITC. Before the monthly
+# filing cutoff we call the supplier to get a filing commitment (or hold their payout).
+# ---------------------------------------------------------------------------
+CREDITORS_GROUP = "Sundry Creditors"
+
+
+def read_purchase_invoices(vouchers: list[dict]) -> list[dict]:
+    """Purchase vouchers -> {supplier, invoice_no, date, amount}. Amount from the supplier leg."""
+    out = []
+    for v in vouchers:
+        if g(v, "VOUCHERTYPENAME", "VCHTYPE").lower() != "purchase":
+            continue
+        supplier = g(v, "PARTYLEDGERNAME", "PARTYNAME")
+        leg = next((e for e in v.get("entries", [])
+                    if e["ledger"].strip().lower() == supplier.strip().lower()), None)
+        amount = abs(num(leg["amount"])) if leg else 0.0
+        out.append({"supplier": supplier, "invoice_no": g(v, "VOUCHERNUMBER"),
+                    "date": g(v, "DATE"), "amount": amount})
+    return out
+
+
+def find_itc_gaps(purchases: list[dict], gstr2b_present: set[str]) -> list[dict]:
+    """Purchases whose invoice_no is NOT present in the supplier's GSTR-2B upload = ITC at risk."""
+    present = {str(x).strip().upper() for x in gstr2b_present}
+    return [p for p in purchases if str(p["invoice_no"]).strip().upper() not in present]
+
+
+def analyse_gst(gaps: list[dict], as_of: date, filing_cutoff: date,
+                chase_before_days: int = 5) -> list[Action]:
+    """One call Action per ITC gap when the filing cutoff is near (or past)."""
+    actions: list[Action] = []
+    days_to_cutoff = (filing_cutoff - as_of).days
+    for gp in gaps:
+        inv = {"invoice_no": gp["invoice_no"], "amount": gp["amount"],
+               "filing_cutoff": filing_cutoff.isoformat(), "days_to_cutoff": days_to_cutoff}
+        urgency = ("cutoff has passed" if days_to_cutoff < 0
+                   else f"{days_to_cutoff}d to the filing cutoff")
+        reason = (f"Invoice {gp['invoice_no']} (Rs {inr(gp['amount'])}) from {gp['supplier']} is "
+                  f"missing from their GSTR-2B — our ITC is blocked ({urgency}). Call to confirm a "
+                  f"filing date, else hold the payout.")
+        tag = "call" if days_to_cutoff <= chase_before_days else "watch"
+        actions.append(Action("gst_itc", tag, gp["supplier"], gp["amount"], "n/a", reason, inv))
+    return actions
+
+
+def gst_call_objective(invoice_no: str, amount_due: str) -> str:
+    return (f"Confirm whether and WHEN supplier will file/amend invoice {invoice_no} "
+            f"(Rs {amount_due}) so it appears in our GSTR-2B and unblocks our input tax credit; "
+            f"if they will not commit, note that so we can hold the matching payout.")
+
+
+def demo_gst_data():
+    """Purchase vouchers + a GSTR-2B 'present' set where ONE invoice is missing (the gap)."""
+    purchases_src = [
+        ("20261102", "P-5001", "Surya Components Pvt Ltd", "-118000.00"),
+        ("20261104", "P-5002", "Ganga Castings", "-96000.00"),
+        ("20261106", "P-5003", "Zenith Logistics Ltd", "-61000.00"),   # <- missing from 2B
+    ]
+    vouchers = [{"DATE": d, "VOUCHERTYPENAME": "Purchase", "VOUCHERNUMBER": no,
+                 "PARTYLEDGERNAME": p, "NARRATION": f"Purchase from {p.split()[0]}",
+                 "entries": [{"ledger": p, "amount": a}]}
+                for d, no, p, a in purchases_src]
+    gstr2b_present = {"P-5001", "P-5002"}          # Zenith's P-5003 has NOT been filed
+    filing_cutoff = date(2026, 12, 11)
+    return vouchers, gstr2b_present, filing_cutoff
+
+
+# ---------------------------------------------------------------------------
 # REPORT
 # ---------------------------------------------------------------------------
 def report(dues, suspense, actions, as_of: str, susp_balance: float | None = None) -> str:

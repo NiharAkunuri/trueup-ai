@@ -56,21 +56,35 @@ def demo_case(playbook: str = "ar"):
     """Build a demo case's call variables (no Tally needed) so the page can run immediately."""
     import sweep_report as sw
     from investigate import build_call_variables
+    from datetime import date
+
+    playbook = (playbook or "ar").lower()
+
+    if playbook in ("gstr2b", "gst"):
+        vouchers, present, cutoff = sw.demo_gst_data()
+        purchases = sw.read_purchase_invoices(vouchers)
+        gaps = sw.find_itc_gaps(purchases, present)
+        actions = sw.analyse_gst(gaps, as_of=date(2026, 12, 10), filing_cutoff=cutoff,
+                                 chase_before_days=config.GST_CHASE_BEFORE_DAYS)
+        handoff = next((a.to_handoff() for a in actions if a.tag == "call"), None)
+        if not handoff:
+            return JSONResponse({"error": "no demo GST handoff"}, status_code=404)
+        variables = build_call_variables(handoff, seller_name=config.SELLER_COMPANY, party_state="Karnataka")
+        inv = handoff.get("invoice") or {}
+        variables["call_objective"] = sw.gst_call_objective(inv.get("invoice_no", ""), variables["amount_due"])
+        return {"playbook": "gstr2b", "variables": variables}
 
     ledgers, vouchers = sw.demo_data()
     dues = sw.read_ar_dues(ledgers)
     suspense = sw.read_bank_suspense(vouchers)
     inv_dates = sw.read_invoice_dates(vouchers)
     attach, orphans = sw.match_suspense(dues, suspense)
-    from datetime import date
     actions = sw.analyse(dues, attach, orphans, inv_dates, date(2026, 10, 24))
     handoff = next((a.to_handoff() for a in actions if a.tag == "call"), None)
     if not handoff:
         return JSONResponse({"error": "no demo handoff"}, status_code=404)
-    variables = build_call_variables(
-        handoff, seller_name=config.SELLER_COMPANY, party_state="Karnataka"
-    )
-    return {"playbook": playbook, "variables": variables}
+    variables = build_call_variables(handoff, seller_name=config.SELLER_COMPANY, party_state="Karnataka")
+    return {"playbook": "ar", "variables": variables}
 
 
 @app.post("/api/extract")

@@ -375,3 +375,72 @@ def set_setting(conn, key: str, value, actor: str = "human") -> None:
     conn.execute("UPDATE settings SET value=? WHERE key=?", (str(value), key))
     conn.commit()
     log_event(conn, actor, "setting changed", {"key": key, "from": old, "to": str(value)})
+
+
+# ----------------------------------------------------------------------------
+# 6. CALLS (finish) — record a completed call's transcript + extraction
+# ----------------------------------------------------------------------------
+def finish_call(conn, call_id: int, status: str, transcript: str | None = None,
+                extracted: dict | None = None, duration_s: int | None = None,
+                cost: float | None = None, recording_url: str | None = None) -> None:
+    conn.execute(
+        """UPDATE calls SET status=?, finished_at=?, transcript=?, extracted_json=?,
+                            duration_s=?, cost=?, recording_url=? WHERE id=?""",
+        (status, now(), transcript,
+         json.dumps(extracted, ensure_ascii=False, default=str) if extracted is not None else None,
+         duration_s, cost, recording_url, call_id),
+    )
+    conn.commit()
+    row = conn.execute("SELECT investigation_id FROM calls WHERE id=?", (call_id,)).fetchone()
+    log_event(conn, "agent", "call finished", {"status": status, "cost": cost},
+              investigation_id=row["investigation_id"] if row else None)
+
+
+# ----------------------------------------------------------------------------
+# 7. APPROVALS — the human-in-the-loop gate (voucher / call / message)
+# ----------------------------------------------------------------------------
+def create_approval(conn, investigation_id: int, kind: str, summary: str, payload: dict) -> int:
+    """Queue an action for a human to Approve/Reject. Returns the approval id."""
+    cur = conn.execute(
+        """INSERT INTO approvals(investigation_id, kind, summary, payload_json, created_at)
+           VALUES (?,?,?,?,?)""",
+        (investigation_id, kind, summary, json.dumps(payload, ensure_ascii=False, default=str), now()),
+    )
+    conn.commit()
+    log_event(conn, "agent", "approval requested", {"kind": kind, "summary": summary},
+              investigation_id=investigation_id)
+    return cur.lastrowid
+
+
+def _approval_row(r) -> dict:
+    d = dict(r)
+    d["payload"] = json.loads(d["payload_json"])
+    d["result"] = json.loads(d["result_json"]) if d.get("result_json") else None
+    return d
+
+
+def list_approvals(conn, status: str | None = None) -> list[dict]:
+    sql, args = "SELECT * FROM approvals", ()
+    if status:
+        sql, args = sql + " WHERE status=?", (status,)
+    return [_approval_row(r) for r in conn.execute(sql + " ORDER BY id DESC", args)]
+
+
+def get_approval(conn, approval_id: int) -> dict | None:
+    r = conn.execute("SELECT * FROM approvals WHERE id=?", (approval_id,)).fetchone()
+    return _approval_row(r) if r else None
+
+
+def decide_approval(conn, approval_id: int, status: str, decided_by: str = "human",
+                    result: dict | None = None) -> None:
+    """Record a human decision (approved/rejected) or the post outcome (posted/failed)."""
+    conn.execute(
+        "UPDATE approvals SET status=?, decided_at=?, decided_by=?, result_json=? WHERE id=?",
+        (status, now(), decided_by,
+         json.dumps(result, ensure_ascii=False, default=str) if result is not None else None, approval_id),
+    )
+    conn.commit()
+    row = conn.execute("SELECT investigation_id, kind FROM approvals WHERE id=?", (approval_id,)).fetchone()
+    log_event(conn, decided_by, "approval " + status,
+              {"approval_id": approval_id, "kind": row["kind"] if row else None, "result": result},
+              investigation_id=row["investigation_id"] if row else None)
