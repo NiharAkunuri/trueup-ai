@@ -1,0 +1,25 @@
+
+======================================================================================
+  CFO PULSE - A/R & BANK SUSPENSE REPORT        as of 2026-10-25
+======================================================================================
+
+  1) ACCOUNTS RECEIVABLE - who owes us
+     Party                            Outstanding  Due date     Overdue  Action
+     --------------------------------------------  --------------------  --------
+     Kaveri Auto Distributors            2,36,000  2026-10-16        9d  CALL
+     --------------------------------------------
+     TOTAL RECEIVABLE                    2,36,000
+
+  2) BANK SUSPENSE - money received, not yet linked   (with the match this sweep found)
+     Date              Amount  UTR                 Likely belongs to           Conf       Narration
+     ------------------------  -----------------------------------------------------------------------
+     2026-10-18      1,00,000  HDFCN5202610184821  Kaveri Auto Distributors    high(80)   NEFT-KAVERI Enterprises-HUBLI; UTR/Ref - HDFCN5202610184821
+     ------------------------
+     TOTAL IN SUSPENSE    1,00,000
+     (suspense ledger balance in Tally: Rs 1,00,000  ->  OK)
+
+  3) SINGLED OUT FOR ACTION  ->  this is the hand-off to the investigator
+     [CALL    ] Kaveri Auto Distributors     Rs   2,36,000  conf=high
+                Rs 1,00,000 in suspense (UTR HDFCN5202610184821) is probably this party's payment - name match on ['kaveri']; amount <= outstanding (plausible part-payment), and it's 9d overdue. Call to confirm, then link it.
+
+======================================================================================

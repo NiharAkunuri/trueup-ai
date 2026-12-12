@@ -1,0 +1,31 @@
+# Secrets — never commit
+.env
+
+# Databases / local state
+*.db
+*.sqlite
+*.sqlite3
+
+# Audio / call artifacts
+*.wav
+*.mp3
+*.pcm
+recordings/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+env/
+*.egg-info/
+.pytest_cache/
+
+# OS / editor
+.DS_Store
+.idea/
+.vscode/
+
+# Google credentials
+*-service-account.json
+gcp-key*.json
