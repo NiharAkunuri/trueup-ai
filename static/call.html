@@ -1,0 +1,199 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TrueUp AI — Live Gemini Voice Call</title>
+<style>
+  :root { --bg:#0e141b; --panel:#151e28; --fg:#e5eaf0; --muted:#9aa6b4; --line:#34414f;
+          --ai:#8aa9ff; --them:#6ccb97; --accent:#2b57cc; }
+  * { box-sizing: border-box; }
+  body { margin:0; font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
+         background:var(--bg); color:var(--fg); }
+  .wrap { max-width:900px; margin:0 auto; padding:24px 18px 60px; }
+  h1 { font-size:22px; margin:0 0 2px; }
+  .sub { color:var(--muted); margin:0 0 20px; }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:16px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+  label { color:var(--muted); font-size:13px; }
+  select, button { font:inherit; border-radius:8px; border:1px solid var(--line); padding:9px 14px; }
+  select { background:var(--bg); color:var(--fg); }
+  button { background:var(--accent); color:#fff; border-color:var(--accent); cursor:pointer; }
+  button.secondary { background:transparent; color:var(--fg); }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  .pill { font:600 11px/1 ui-monospace,monospace; letter-spacing:.06em; padding:5px 9px;
+          border-radius:6px; border:1px solid var(--line); color:var(--muted); }
+  .pill.live { color:#fff; background:#b3261e; border-color:#b3261e; }
+  .ctx { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-top:12px; }
+  .ctx div { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
+  .ctx b { display:block; font-size:16px; } .ctx span { color:var(--muted); font-size:12px; }
+  #transcript { height:320px; overflow:auto; display:flex; flex-direction:column; gap:8px; }
+  .line { max-width:80%; padding:8px 12px; border-radius:10px; }
+  .line.asha { align-self:flex-start; background:#1a2742; border:1px solid var(--ai); }
+  .line.them { align-self:flex-end; background:#14301f; border:1px solid var(--them); }
+  .who { font-size:11px; color:var(--muted); margin-bottom:2px; }
+  pre { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:12px; overflow:auto; max-height:340px; }
+  .status { color:var(--muted); font-size:13px; min-height:18px; }
+  .err { color:#f0a167; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>TrueUp AI · Live Gemini Voice Call</h1>
+  <p class="sub">Voice-native last-mile AR &amp; GST reconciliation — powered by Gemini Live.</p>
+
+  <div class="card">
+    <div class="row">
+      <label>Playbook</label>
+      <select id="playbook">
+        <option value="ar">AR &amp; bank-suspense</option>
+        <option value="gstr2b">GSTR-2B rescue</option>
+      </select>
+      <button class="secondary" id="load">Load demo case</button>
+      <span class="pill" id="state">idle</span>
+    </div>
+    <div class="ctx" id="ctx"></div>
+  </div>
+
+  <div class="card">
+    <div class="row" style="justify-content:space-between">
+      <div class="row">
+        <button id="start" disabled>▶ Start call</button>
+        <button id="end" class="secondary" disabled>■ End call</button>
+      </div>
+      <button id="extract" class="secondary" disabled>Extract dispute terms →</button>
+    </div>
+    <p class="status" id="status"></p>
+    <div id="transcript"></div>
+  </div>
+
+  <div class="card" id="extractCard" style="display:none">
+    <b>Structured dispute terms (Gemini)</b>
+    <pre id="extractOut"></pre>
+  </div>
+</div>
+
+<script>
+const $ = s => document.querySelector(s);
+let caseData = null, ws = null, micCtx = null, playCtx = null, node = null, stream = null;
+let playTime = 0;
+const transcriptLines = [];
+
+function setState(t, live=false){ const el=$("#state"); el.textContent=t; el.classList.toggle("live",live); }
+function status(t, err=false){ const el=$("#status"); el.textContent=t; el.classList.toggle("err",err); }
+
+$("#load").onclick = async () => {
+  const pb = $("#playbook").value;
+  status("loading demo case…");
+  try {
+    const r = await fetch(`/api/demo_case?playbook=${pb}`);
+    caseData = await r.json();
+    const v = caseData.variables || {};
+    $("#ctx").innerHTML = `
+      <div><span>Counterparty</span><b>${v.party_name||'—'}</b></div>
+      <div><span>Invoice</span><b>${v.invoice_no||'—'}</b></div>
+      <div><span>Amount due (₹)</span><b>${v.amount_due||'—'}</b></div>
+      <div><span>Suspense (₹)</span><b>${v.suspense_amount||'—'}</b></div>
+      <div><span>Opens in</span><b>${v.start_language||'—'}</b></div>`;
+    $("#start").disabled = false;
+    status("demo case loaded — press Start call");
+  } catch(e){ status("could not load case: "+e, true); }
+};
+
+$("#start").onclick = async () => {
+  if(!caseData){ status("load a case first", true); return; }
+  try {
+    stream = await navigator.mediaDevices.getUserMedia({audio:{channelCount:1, echoCancellation:true, noiseSuppression:true}});
+  } catch(e){ status("microphone denied: "+e, true); return; }
+
+  playCtx = new (window.AudioContext||window.webkitAudioContext)({sampleRate:24000});
+  playTime = playCtx.currentTime;
+  micCtx = new (window.AudioContext||window.webkitAudioContext)();
+  const src = micCtx.createMediaStreamSource(stream);
+  node = micCtx.createScriptProcessor(4096, 1, 1);
+  const inRate = micCtx.sampleRate, outRate = 16000;
+
+  const proto = location.protocol==="https:" ? "wss" : "ws";
+  ws = new WebSocket(`${proto}://${location.host}/ws`);
+  ws.binaryType = "arraybuffer";
+  ws.onopen = () => {
+    ws.send(JSON.stringify({playbook: caseData.playbook, variables: caseData.variables}));
+    setState("LIVE", true); $("#start").disabled=true; $("#end").disabled=false;
+    status("call connected — speak as the counterparty");
+  };
+  ws.onmessage = (ev) => {
+    if(typeof ev.data === "string"){
+      const m = JSON.parse(ev.data);
+      if(m.type==="transcript") addLine(m.who, m.text);
+      else if(m.type==="status") status(m.text);
+      else if(m.type==="error") status(m.text, true);
+    } else {
+      playPcm(new Int16Array(ev.data));
+    }
+  };
+  ws.onclose = () => { setState("ended"); status("call ended"); cleanup(); $("#extract").disabled = transcriptLines.length===0; };
+  ws.onerror = () => status("websocket error", true);
+
+  node.onaudioprocess = (e) => {
+    if(!ws || ws.readyState!==1) return;
+    const f32 = e.inputBuffer.getChannelData(0);
+    const ds = downsample(f32, inRate, outRate);
+    ws.send(floatToPCM16(ds));
+  };
+  src.connect(node); node.connect(micCtx.destination);
+};
+
+$("#end").onclick = () => { if(ws && ws.readyState===1) ws.send(JSON.stringify({type:"end"})); };
+
+$("#extract").onclick = async () => {
+  status("extracting with Gemini…");
+  const r = await fetch("/api/extract", {method:"POST", headers:{"Content-Type":"application/json"},
+    body: JSON.stringify({playbook: caseData.playbook, transcript: transcriptLines.join("\n")})});
+  const out = await r.json();
+  $("#extractCard").style.display="block";
+  $("#extractOut").textContent = JSON.stringify(out.ok ? out.extracted : {error: out.error}, null, 2);
+  status(out.ok ? "extracted ✓" : "extraction failed", !out.ok);
+};
+
+function addLine(who, text){
+  transcriptLines.push(`${who==="asha"?"Asha":"Them"}: ${text}`);
+  const d = document.createElement("div");
+  d.className = "line "+(who==="asha"?"asha":"them");
+  d.innerHTML = `<div class="who">${who==="asha"?"Asha (agent)":"Counterparty"}</div>${text}`;
+  const t = $("#transcript"); t.appendChild(d); t.scrollTop = t.scrollHeight;
+}
+
+// --- audio helpers ---
+function downsample(buf, inRate, outRate){
+  if(outRate===inRate) return buf;
+  const ratio = inRate/outRate, len = Math.round(buf.length/ratio), out = new Float32Array(len);
+  let oi=0, ii=0;
+  while(oi<len){ const next=Math.round((oi+1)*ratio); let s=0,c=0;
+    for(let i=ii;i<next && i<buf.length;i++){ s+=buf[i]; c++; }
+    out[oi]= c? s/c : 0; oi++; ii=next; }
+  return out;
+}
+function floatToPCM16(f32){
+  const pcm = new Int16Array(f32.length);
+  for(let i=0;i<f32.length;i++){ let s=Math.max(-1,Math.min(1,f32[i])); pcm[i]= s<0? s*0x8000 : s*0x7fff; }
+  return pcm.buffer;
+}
+function playPcm(int16){
+  if(!playCtx) return;
+  const f32 = new Float32Array(int16.length);
+  for(let i=0;i<int16.length;i++) f32[i]= int16[i]/0x8000;
+  const buf = playCtx.createBuffer(1, f32.length, 24000);
+  buf.getChannelData(0).set(f32);
+  const src = playCtx.createBufferSource(); src.buffer=buf; src.connect(playCtx.destination);
+  const now = playCtx.currentTime; if(playTime<now) playTime=now;
+  src.start(playTime); playTime += buf.duration;
+}
+function cleanup(){
+  try{ node && node.disconnect(); }catch(e){}
+  try{ stream && stream.getTracks().forEach(t=>t.stop()); }catch(e){}
+  try{ micCtx && micCtx.close(); }catch(e){}
+  $("#end").disabled=true;
+}
+</script>
+</body>
+</html>

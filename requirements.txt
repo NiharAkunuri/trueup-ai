@@ -1,1 +1,13 @@
+# Core (Lessons 1-3)
 requests>=2.31
+
+# Gemini (Vertex AI): voice brain + structured extraction
+google-genai>=1.0
+
+# Live voice bridge (browser mic/speaker <-> Gemini Live)
+fastapi>=0.110
+uvicorn[standard]>=0.29
+websockets>=12.0
+
+# Dashboard
+streamlit>=1.36
