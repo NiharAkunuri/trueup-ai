@@ -56,8 +56,8 @@ def num(x) -> float:
 
 
 def inr(n) -> str:
-    """Indian grouping, no paise: 236000 -> '2,36,000'."""
-    n = int(round(n))
+    """Indian grouping, no paise: 236000 -> '2,36,000'. Accepts numbers or numeric strings."""
+    n = int(round(num(n)))
     sign, s = ("-" if n < 0 else ""), str(abs(n))
     if len(s) > 3:
         last3, rest = s[-3:], s[:-3]
