@@ -360,19 +360,24 @@ def load_from_tally(as_of: date, credit_days: int = 15):
 
     # Sales vouchers give us invoice no + date per party (demo: one open invoice each).
     sales_by_party: dict[str, dict] = {}
-    suspense: list[dict] = []
     for v in vouchers:
-        vtype = v.get("VOUCHERTYPENAME", "")
         party = v.get("PARTYLEDGERNAME", "") or ""
-        if vtype == "Sales" and party:
+        if v.get("VOUCHERTYPENAME", "") == "Sales" and party:
             d = v.get("DATE", "")
             inv_date = date(int(d[:4]), int(d[4:6]), int(d[6:8])) if len(d) == 8 else as_of
             sales_by_party[party] = {"invoice_no": v.get("VOUCHERNUMBER", "?"), "invoice_date": inv_date}
-        elif vtype == "Receipt" and not party:          # landed in a non-party ledger = suspense
-            d = v.get("DATE", "")
-            sd = date(int(d[:4]), int(d[4:6]), int(d[6:8])) if len(d) == 8 else as_of
-            suspense.append(dict(utr=v.get("VOUCHERNUMBER", "?"), date=sd,
-                                 amount=abs(num(v.get("AMOUNT"))), narration=v.get("NARRATION", "")))
+
+    # Suspense: delegate to sweep_report.read_bank_suspense, which reads the suspense LEG of each
+    # voucher. The old inline parse used the voucher header (VOUCHERTYPENAME=="Receipt" and no party,
+    # amount from the header), but Tally fills PARTYLEDGERNAME with the bank ledger and leaves the
+    # header AMOUNT null, so every suspense receipt was skipped (0 found -> the orphan never surfaced).
+    import sweep_report
+    suspense: list[dict] = []
+    for r in sweep_report.read_bank_suspense(vouchers):
+        d = str(r.get("date") or "")
+        sd = date(int(d[:4]), int(d[4:6]), int(d[6:8])) if len(d) == 8 else as_of
+        suspense.append(dict(utr=r.get("utr") or r.get("tally_vch_no", "?"), date=sd,
+                             amount=abs(float(r.get("amount") or 0)), narration=r.get("narration", "")))
 
     receivables = []
     for led in ledgers:
@@ -488,7 +493,7 @@ def main():
     print(f"Open {a.db} in DB Browser for SQLite to see the saved cases.")
     print("\nNEXT STAGE: the investigator takes each hand-off dict, looks up the counterparty's")
     print("phone in `contacts` (guardrail: on-file numbers only), and - for a 'call' - prepares")
-    print("the Bolna call. The sweep's job ends at the dict above.")
+    print("the call brief. The sweep's job ends at the dict above.")
 
 
 if __name__ == "__main__":
