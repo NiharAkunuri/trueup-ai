@@ -13,6 +13,7 @@ its calls, actions, approvals and human reviews land in this same database.
 from __future__ import annotations
 
 import json
+import os
 
 import streamlit as st
 
@@ -37,7 +38,7 @@ def rs(x) -> str:
 # ---- sidebar ----
 st.sidebar.title("TrueUp AI")
 st.sidebar.caption("Voice-native AR & GST reconciliation · Gemini")
-st.sidebar.link_button("▶ Open live Gemini call", "http://127.0.0.1:8000")
+st.sidebar.link_button("▶ Open live Gemini call", os.environ.get("VOICE_URL", "http://localhost:8008"))
 
 if st.sidebar.button("Load demo cases"):
     try:

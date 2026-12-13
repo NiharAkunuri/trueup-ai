@@ -1,34 +1,27 @@
 """
-investigate.py - take the sweep's hand-offs and place Bolna voice calls. No database.
+investigate.py - turn the sweep's hand-offs into CALL BRIEFS for Asha (the Gemini Live voice agent).
 
 FLOW
     Tally (ledgers + vouchers)
         -> sweep_report: find A/R dues + bank suspense, match, triage
         -> hand-offs (the rows marked 'call')
-        -> for each: read the party's phone FROM ITS TALLY LEDGER
-                     build the call context (invoice, amount, suspense ref, objective)
-                     place the Bolna call  ->  execution_id  ->  (poll) transcript + extracted data
+        -> for each: read the party's phone/state FROM ITS TALLY LEDGER
+                     build the call variables (invoice, amount, suspense ref, objective, opening language)
+        -> gemini_live.py turns those variables into Asha's system instruction (prompts.py)
 
 RUN
-    python investigate.py                 # DRY RUN: shows who/what would be called, dials nothing
-    python investigate.py --send          # asks you to type CALL, then places REAL calls (uses credits)
-    python investigate.py --send --wait   # also polls each call for its transcript + extracted data
+    python investigate.py        # prints who Asha would call and the brief for each. Dials nobody.
 
-SAFETY
-    - the number dialled is read from the Tally ledger (book of record), never from the bank narration
-    - Bolna refuses any number not in ALLOWED_NUMBERS (your testers only)
-    - nothing is dialled unless you pass --send AND type CALL at the prompt
+The live call itself runs in gemini_live.py (browser mic <-> Gemini Live). Nothing here places a call.
 """
 from __future__ import annotations
 
 import argparse
-import json
 import re
 from datetime import date, datetime
 
 import config
 import sweep_report as sw
-from bolna import BolnaClient, BolnaError
 from tally import TallyClient
 
 
@@ -64,7 +57,7 @@ def get_party_phone(tally: TallyClient, party: str) -> str | None:
 
 
 # ---------------------------------------------------------------------------
-# 2. the context the voice agent needs (fills the {{variables}} in the Bolna prompt)
+# 2. the context the voice agent needs (fills the {{variables}} in Asha's prompt)
 # ---------------------------------------------------------------------------
 def pick_start_language(party_state: str) -> str:
     """Karnataka -> open in Kannada; otherwise open in Hindi. The agent switches if the party prefers."""
@@ -72,7 +65,7 @@ def pick_start_language(party_state: str) -> str:
 
 
 # The opening line Asha speaks. Built per call so it is in the right language from the first word.
-# In Bolna, set the agent's Welcome Message to exactly:  {{greeting}}
+# Gemini Live opens the call with this line (see prompts.py).
 GREETINGS = {
     "Kannada": ("ನಮಸ್ಕಾರ, ನಾನು {seller} ಅಕೌಂಟ್ಸ್ ವಿಭಾಗದಿಂದ ಆಶಾ ಮಾತನಾಡುತ್ತಿದ್ದೇನೆ. "
                 "{party} ಅವರ ಪಾವತಿಗಳನ್ನು ನೋಡಿಕೊಳ್ಳುವವರ ಜೊತೆ ಮಾತನಾಡಬಹುದೇ?"),
@@ -120,11 +113,6 @@ def build_call_variables(handoff: dict, seller_name: str = "", party_state: str 
     return v
 
 
-def place_call(bolna: BolnaClient, phone: str, variables: dict, dry_run: bool = True) -> dict:
-    """Dial through Bolna. dry_run=True returns the payload without dialling. Bolna enforces the allow-list."""
-    return bolna.start_call(phone, variables, dry_run=dry_run)
-
-
 # ---------------------------------------------------------------------------
 # 3. the sweep hand-off: run the sweep, keep the 'call' rows
 # ---------------------------------------------------------------------------
@@ -138,12 +126,10 @@ def sweep_handoffs(ledgers, vouchers, as_of, suspense_ledger, credit_days, call_
 
 
 # ---------------------------------------------------------------------------
-# 4. run it
+# 4. run it: print the call brief for each hand-off (no dialling)
 # ---------------------------------------------------------------------------
 def main():
-    ap = argparse.ArgumentParser(description="Sweep hand-off -> Bolna call (no database)")
-    ap.add_argument("--send", action="store_true", help="place REAL calls (asks for confirmation)")
-    ap.add_argument("--wait", action="store_true", help="poll each call for its result")
+    ap = argparse.ArgumentParser(description="Sweep hand-off -> Asha call briefs (read-only, dials nobody)")
     ap.add_argument("--from", dest="d_from", default="2026-04-01")
     ap.add_argument("--to", dest="d_to", default=date.today().isoformat())
     ap.add_argument("--suspense-ledger", default="Bank Suspense A/c")
@@ -151,7 +137,6 @@ def main():
     ap.add_argument("--call-after-days", type=int, default=7)
     a = ap.parse_args()
 
-    # --- read Tally and run the sweep -------------------------------------
     tally = TallyClient(config.SELLER_COMPANY, config.TALLY_HOST, config.TALLY_PORT)
     print("Tally:", tally.ping())
     ledgers = tally.list_ledgers()
@@ -162,11 +147,7 @@ def main():
         print("Sweep found nothing to call.")
         return
 
-    bolna = BolnaClient(config.BOLNA_API_KEY, config.BOLNA_AGENT_ID, config.ALLOWED_NUMBERS)
-
-    # --- resolve phones + context, show the plan -------------------------
-    print(f"\nSweep handed off {len(handoffs)} case(s) to call:\n")
-    plan = []
+    print(f"\nSweep handed off {len(handoffs)} case(s) for Asha to call:\n")
     for h in handoffs:
         if h["kind"] == "receivable":
             c = tally.party_contact(h["counterparty"])
@@ -176,55 +157,10 @@ def main():
             phone, state, person = None, "", ""
         variables = build_call_variables(h, seller_name=config.SELLER_COMPANY,
                                          party_state=state, contact_person=person)
-        plan.append((h, phone, variables))
-        print(f"  - {h['counterparty']:<30} {phone or 'NO NUMBER on ledger'}  "
+        print(f"  - {h['counterparty']:<30} {phone or 'no number on ledger'}  "
               f"[{state or 'state?'} -> opens in {variables['start_language']}]")
         print(f"      objective: {variables['call_objective']}")
-
-    # --- confirm, then call ----------------------------------------------
-    send = a.send
-    if send:
-        send = input('\nType CALL to place REAL calls now (anything else = dry run): ').strip() == "CALL"
-    print("\n>>> PLACING REAL CALLS\n" if send else "\n>>> DRY RUN (nothing dialled)\n")
-
-    for h, phone, variables in plan:
-        print(f"[{h['counterparty']}]")
-        if not phone:
-            print("  SKIP: no phone on the Tally ledger - add 'Mobile no.' on the party ledger.\n")
-            continue
-        try:
-            call = place_call(bolna, phone, variables, dry_run=not send)
-        except BolnaError as e:
-            print(f"  BLOCKED: {e}\n")
-            continue
-        if not call.get("sent"):
-            print("  payload Bolna would receive:")
-            print("  " + json.dumps(call["payload"], ensure_ascii=False) + "\n")
-            continue
-        exec_id = call.get("execution_id")
-        print(f"  call started -> execution_id = {exec_id}")
-        if a.wait:
-            import time
-            print("  waiting for the call to finish...")
-            ex = bolna.wait_for_result(exec_id)
-            # Post-call extraction can lag a few seconds after the call ends; re-fetch once if empty.
-            if not ex.get("extracted_data"):
-                time.sleep(12)
-                ex = bolna.get_execution(exec_id)
-            print("  status    :", ex.get("status"))
-            print("  cost      :", ex.get("total_cost"))
-            print("  summary   :", ex.get("summary"))
-            rec = (ex.get("telephony_data") or {}).get("recording_url")
-            if rec:
-                print("  recording :", rec)
-            print("  transcript:")
-            for line in (ex.get("transcript") or "(none)").splitlines():
-                print("     ", line)
-            print("  extracted_data:")
-            print(json.dumps(ex.get("extracted_data") or {}, indent=4, ensure_ascii=False, default=str))
-            if not ex.get("extracted_data"):
-                print("     (empty -> add extraction templates in the agent's Extractions tab on Bolna)")
-        print()
+    print("\nStart the live call:  uvicorn gemini_live:app --port 8000   then open http://localhost:8000")
 
 
 if __name__ == "__main__":

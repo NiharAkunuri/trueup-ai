@@ -16,8 +16,11 @@ from __future__ import annotations
 import json
 import sqlite3
 from datetime import datetime
+from pathlib import Path
 
-DB_PATH = "cfo_pulse.db"
+import config
+
+DB_PATH = config.DB_PATH   # kept for older imports; use db_path() for the ACTIVE file
 
 # The states a case can be in (see "The life of a case" diagram).
 STATUSES = ("detected", "investigating", "waiting", "resolved", "escalated")
@@ -79,7 +82,7 @@ CREATE TABLE IF NOT EXISTS agent_steps (
 CREATE TABLE IF NOT EXISTS calls (
     id               INTEGER PRIMARY KEY AUTOINCREMENT,
     investigation_id INTEGER NOT NULL REFERENCES investigations(id),
-    execution_id     TEXT UNIQUE,               -- Bolna's id for the call
+    execution_id     TEXT UNIQUE,               -- provider/session id for the call
     phone            TEXT NOT NULL,
     purpose          TEXT NOT NULL,
     status           TEXT NOT NULL DEFAULT 'requested',
@@ -174,6 +177,50 @@ CREATE TABLE IF NOT EXISTS memory (
     PRIMARY KEY (counterparty, key)
 );
 
+-- Learnings: durable lessons the agent picked up on a call, each one shown on the dashboard and APPLIED later.
+--   kind 'payer_alias'          value = a name the customer pays under (e.g. "Kaveri Hubli", their sister firm)
+--   kind 'gst_filing_frequency' value = 'monthly' | 'quarterly' (decides the GSTR-1 cutoff: 11th or 13th)
+CREATE TABLE IF NOT EXISTS learnings (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    counterparty     TEXT NOT NULL,
+    kind             TEXT NOT NULL,
+    value            TEXT NOT NULL,
+    source_case      INTEGER,
+    source_call      INTEGER,
+    active           INTEGER NOT NULL DEFAULT 1,      -- a human can switch a learning off
+    created_at       TEXT NOT NULL,
+    updated_at       TEXT NOT NULL
+);
+-- Every time a learning did something (idempotent per learning + reference, so re-running a sweep doesn't inflate it).
+CREATE TABLE IF NOT EXISTS learning_applications (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    learning_id      INTEGER NOT NULL REFERENCES learnings(id),
+    ref              TEXT NOT NULL,
+    detail           TEXT,
+    applied_at       TEXT NOT NULL,
+    UNIQUE(learning_id, ref)
+);
+
+-- Follow-ups the agent scheduled on a call (a customer's payment promise, a supplier's filing promise).
+-- One OPEN row per (case, kind): a later call/correction updates it in place; the audit trail keeps the history.
+CREATE TABLE IF NOT EXISTS followups (
+    id               INTEGER PRIMARY KEY AUTOINCREMENT,
+    investigation_id INTEGER NOT NULL,
+    call_id          INTEGER,
+    counterparty     TEXT NOT NULL,
+    kind             TEXT NOT NULL,             -- 'payment' | 'gst_filing'
+    due_date         TEXT NOT NULL,             -- YYYY-MM-DD
+    amount           REAL,
+    channel          TEXT NOT NULL DEFAULT 'call',
+    title            TEXT NOT NULL,
+    note             TEXT,
+    status           TEXT NOT NULL DEFAULT 'open',   -- 'open' | 'done' | 'escalated'
+    created_at       TEXT NOT NULL,
+    updated_at       TEXT NOT NULL,
+    closed_by        TEXT,
+    closed_note      TEXT
+);
+
 -- Switches you control from the web app.
 CREATE TABLE IF NOT EXISTS settings (
     key   TEXT PRIMARY KEY,
@@ -199,10 +246,49 @@ def now() -> str:
     return datetime.now().astimezone().isoformat(timespec="seconds")
 
 
-def connect(path: str = DB_PATH) -> sqlite3.Connection:
-    """Open (or create) the database, make sure every table exists, fill default settings."""
-    conn = sqlite3.connect(path)
+def _pointer_file() -> Path:
+    return Path(str(config.DB_PATH) + ".active")
+
+
+def db_path() -> str:
+    """
+    The ACTIVE database file. Normally config.DB_PATH; after the dashboard's "Reset demo DB"
+    a pointer file (<DB_PATH>.active) names a fresh file instead, so audit rows are never
+    deleted in place and every process (dashboard + live-call server) follows the new file.
+    """
+    try:
+        target = _pointer_file().read_text(encoding="utf-8").strip()
+        if target:
+            return target
+    except OSError:
+        pass
+    return str(config.DB_PATH)
+
+
+def new_db_path() -> str:
+    """Point everything at a brand-new database file (old one is kept untouched). Returns the path."""
+    base = Path(config.DB_PATH).resolve()
+    stamp = datetime.now().strftime("%Y%m%d_%H%M%S")
+    target = base.with_name(f"{base.stem}_{stamp}{base.suffix or '.db'}")
+    n = 1
+    while target.exists():
+        n += 1
+        target = base.with_name(f"{base.stem}_{stamp}_{n}{base.suffix or '.db'}")
+    _pointer_file().write_text(str(target), encoding="utf-8")
+    connect(str(target)).close()            # create it with the schema right away
+    return str(target)
+
+
+def connect(path: str | None = None) -> sqlite3.Connection:
+    """Open (or create) the database, make sure every table exists, fill default settings.
+    Short-lived and thread-safe: every caller opens its own connection."""
+    conn = sqlite3.connect(path or db_path(), timeout=10)
     conn.row_factory = sqlite3.Row          # rows behave like dicts: row["status"]
+    conn.execute("PRAGMA busy_timeout = 10000")
+    try:
+        conn.execute("PRAGMA journal_mode = WAL")   # readers (dashboard) don't block writers (live call)
+    except sqlite3.DatabaseError:
+        pass
     conn.execute("PRAGMA foreign_keys = ON")  # REFERENCES above are enforced
     conn.executescript(SCHEMA)
     for key, value in DEFAULT_SETTINGS.items():
@@ -444,3 +530,191 @@ def decide_approval(conn, approval_id: int, status: str, decided_by: str = "huma
     log_event(conn, decided_by, "approval " + status,
               {"approval_id": approval_id, "kind": row["kind"] if row else None, "result": result},
               investigation_id=row["investigation_id"] if row else None)
+
+
+def supersede_pending(conn, investigation_id: int, kind: str = "voucher", keep_id: int | None = None) -> list[int]:
+    """Mark older PENDING approvals of this kind for the case 'superseded'. Returns their ids."""
+    rows = conn.execute(
+        "SELECT id FROM approvals WHERE investigation_id=? AND kind=? AND status='pending' AND id<>?",
+        (investigation_id, kind, keep_id if keep_id is not None else -1),
+    ).fetchall()
+    ids = [r["id"] for r in rows]
+    for i in ids:
+        conn.execute("UPDATE approvals SET status='superseded', decided_at=?, decided_by='system' WHERE id=?",
+                     (now(), i))
+    conn.commit()
+    for i in ids:
+        log_event(conn, "system", "approval superseded", {"approval_id": i, "by": keep_id},
+                  investigation_id=investigation_id)
+    return ids
+
+
+# ----------------------------------------------------------------------------
+# 8. AGENT STEPS - what the live agent did during a call (tool calls, results, latency)
+# ----------------------------------------------------------------------------
+def add_agent_step(conn, investigation_id: int, kind: str, tool: str | None = None,
+                   args: dict | None = None, result: dict | None = None, cost_usd: float = 0) -> int:
+    cur = conn.execute(
+        """INSERT INTO agent_steps(investigation_id, ts, kind, tool, args_json, result_json, cost_usd)
+           VALUES (?,?,?,?,?,?,?)""",
+        (investigation_id, now(), kind, tool,
+         json.dumps(args, ensure_ascii=False, default=str) if args is not None else None,
+         json.dumps(result, ensure_ascii=False, default=str) if result is not None else None,
+         cost_usd or 0),
+    )
+    conn.commit()
+    return cur.lastrowid
+
+
+def list_agent_steps(conn, investigation_id: int) -> list[dict]:
+    out = []
+    for r in conn.execute("SELECT * FROM agent_steps WHERE investigation_id=? ORDER BY id", (investigation_id,)):
+        d = dict(r)
+        d["args"] = json.loads(d["args_json"]) if d.get("args_json") else None
+        d["result"] = json.loads(d["result_json"]) if d.get("result_json") else None
+        out.append(d)
+    return out
+
+
+# ----------------------------------------------------------------------------
+# 9. MEMORY - durable lessons about a counterparty
+# ----------------------------------------------------------------------------
+def upsert_memory(conn, counterparty: str, key: str, value: str, source_investigation: int | None = None) -> None:
+    conn.execute(
+        """INSERT INTO memory(counterparty, key, value, source_investigation, updated_at) VALUES (?,?,?,?,?)
+           ON CONFLICT(counterparty, key) DO UPDATE SET value=excluded.value,
+               source_investigation=excluded.source_investigation, updated_at=excluded.updated_at""",
+        (counterparty, key, str(value), source_investigation, now()),
+    )
+    conn.commit()
+    log_event(conn, "agent", "memory saved", {"counterparty": counterparty, "key": key, "value": str(value)},
+              investigation_id=source_investigation)
+
+
+def get_memory(conn, counterparty: str) -> dict:
+    return {r["key"]: r["value"] for r in
+            conn.execute("SELECT key, value FROM memory WHERE counterparty=? ORDER BY updated_at", (counterparty,))}
+
+
+# ---------------------------------------------------------------------------
+# follow-ups (what the agent promised to chase, and when)
+# ---------------------------------------------------------------------------
+def upsert_followup(conn, investigation_id: int, counterparty: str, kind: str, due_date: str, title: str,
+                    amount: float | None = None, channel: str = "call", note: str = "",
+                    call_id: int | None = None) -> tuple[int, str]:
+    """Create the follow-up, or update the OPEN one of the same (case, kind) in place.
+    Returns (id, 'created'|'updated'). Every change is written to the append-only audit trail."""
+    row = conn.execute("SELECT id, due_date FROM followups WHERE investigation_id=? AND kind=? AND status='open'",
+                       (investigation_id, kind)).fetchone()
+    ts = now()
+    if row:
+        conn.execute("""UPDATE followups SET call_id=COALESCE(?,call_id), due_date=?, amount=COALESCE(?,amount), channel=?, title=?,
+                        note=?, updated_at=? WHERE id=?""",
+                     (call_id, due_date, amount, channel, title, note, ts, row["id"]))
+        conn.commit()
+        log_event(conn, "agent", "follow-up updated",
+                  {"followup_id": row["id"], "kind": kind, "from": row["due_date"], "to": due_date, "title": title},
+                  investigation_id=investigation_id)
+        return row["id"], "updated"
+    cur = conn.execute("""INSERT INTO followups(investigation_id, call_id, counterparty, kind, due_date, amount, channel,
+                          title, note, status, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?, 'open', ?, ?)""",
+                       (investigation_id, call_id, counterparty, kind, due_date, amount, channel, title, note, ts, ts))
+    conn.commit()
+    log_event(conn, "agent", "follow-up scheduled",
+              {"followup_id": cur.lastrowid, "kind": kind, "due_date": due_date, "title": title},
+              investigation_id=investigation_id)
+    return cur.lastrowid, "created"
+
+
+def list_followups(conn, status: str | None = None) -> list[dict]:
+    q = "SELECT * FROM followups" + (" WHERE status=?" if status else "") + " ORDER BY due_date, id"
+    return [dict(r) for r in conn.execute(q, (status,) if status else ())]
+
+
+def get_followup(conn, followup_id: int) -> dict | None:
+    r = conn.execute("SELECT * FROM followups WHERE id=?", (followup_id,)).fetchone()
+    return dict(r) if r else None
+
+
+def close_followup(conn, followup_id: int, status: str, by: str = "human", note: str = "") -> None:
+    f = get_followup(conn, followup_id)
+    if not f:
+        raise ValueError(f"No follow-up {followup_id}")
+    conn.execute("UPDATE followups SET status=?, closed_by=?, closed_note=?, updated_at=? WHERE id=?",
+                 (status, by, note, now(), followup_id))
+    conn.commit()
+    log_event(conn, by, f"follow-up {status}", {"followup_id": followup_id, "title": f["title"], "note": note},
+              investigation_id=f["investigation_id"])
+
+
+# ---------------------------------------------------------------------------
+# learnings
+# ---------------------------------------------------------------------------
+def upsert_learning(conn, counterparty: str, kind: str, value: str, source_case: int | None = None,
+                    source_call: int | None = None) -> tuple[int, str]:
+    """Save a learning. 'gst_filing_frequency' keeps ONE row per counterparty (a correction updates it);
+    'payer_alias' keeps one row per distinct alias. Returns (id, 'created'|'updated'|'unchanged')."""
+    value = str(value).strip()
+    ts = now()
+    if kind == "gst_filing_frequency":
+        row = conn.execute("SELECT id, value, active FROM learnings WHERE counterparty=? AND kind=?",
+                           (counterparty, kind)).fetchone()
+    else:
+        row = conn.execute("SELECT id, value, active FROM learnings WHERE counterparty=? AND kind=? AND lower(value)=lower(?)",
+                           (counterparty, kind, value)).fetchone()
+    if row:
+        if row["value"].lower() == value.lower() and row["active"]:
+            return row["id"], "unchanged"
+        conn.execute("UPDATE learnings SET value=?, active=1, source_case=COALESCE(?,source_case), "
+                     "source_call=COALESCE(?,source_call), updated_at=? WHERE id=?",
+                     (value, source_case, source_call, ts, row["id"]))
+        conn.commit()
+        log_event(conn, "agent", "learning updated", {"learning_id": row["id"], "counterparty": counterparty,
+                  "kind": kind, "from": row["value"], "to": value}, investigation_id=source_case)
+        return row["id"], "updated"
+    cur = conn.execute("INSERT INTO learnings(counterparty, kind, value, source_case, source_call, active, created_at, updated_at) "
+                       "VALUES (?,?,?,?,?,1,?,?)", (counterparty, kind, value, source_case, source_call, ts, ts))
+    conn.commit()
+    log_event(conn, "agent", "learning saved", {"learning_id": cur.lastrowid, "counterparty": counterparty,
+              "kind": kind, "value": value}, investigation_id=source_case)
+    return cur.lastrowid, "created"
+
+
+def list_learnings(conn, active_only: bool = False) -> list[dict]:
+    rows = [dict(r) for r in conn.execute(
+        "SELECT * FROM learnings" + (" WHERE active=1" if active_only else "") + " ORDER BY updated_at DESC, id DESC")]
+    for r in rows:
+        a = conn.execute("SELECT COUNT(*) n, MAX(applied_at) last FROM learning_applications WHERE learning_id=?",
+                         (r["id"],)).fetchone()
+        r["times_applied"], r["last_applied_at"] = a["n"], a["last"]
+    return rows
+
+
+def get_learning(conn, learning_id: int) -> dict | None:
+    r = conn.execute("SELECT * FROM learnings WHERE id=?", (learning_id,)).fetchone()
+    return dict(r) if r else None
+
+
+def set_learning_active(conn, learning_id: int, active: bool, by: str = "human") -> None:
+    l = get_learning(conn, learning_id)
+    if not l:
+        raise ValueError(f"No learning {learning_id}")
+    conn.execute("UPDATE learnings SET active=?, updated_at=? WHERE id=?", (1 if active else 0, now(), learning_id))
+    conn.commit()
+    log_event(conn, by, "learning enabled" if active else "learning disabled",
+              {"learning_id": learning_id, "counterparty": l["counterparty"], "kind": l["kind"], "value": l["value"]},
+              investigation_id=l["source_case"])
+
+
+def record_learning_applied(conn, learning_id: int, ref: str, detail: str = "") -> bool:
+    """Count one use of a learning. Returns True the first time this (learning, ref) is seen."""
+    try:
+        conn.execute("INSERT INTO learning_applications(learning_id, ref, detail, applied_at) VALUES (?,?,?,?)",
+                     (learning_id, str(ref), detail, now()))
+        conn.commit()
+    except sqlite3.IntegrityError:
+        return False
+    l = get_learning(conn, learning_id) or {}
+    log_event(conn, "agent", "learning applied", {"learning_id": learning_id, "counterparty": l.get("counterparty"),
+              "ref": str(ref), "detail": detail}, investigation_id=l.get("source_case"))
+    return True

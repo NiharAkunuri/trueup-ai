@@ -3,112 +3,599 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>TrueUp AI — Live Gemini Voice Call</title>
+<title>TrueUp AI — Live Voice Call</title>
 <style>
-  :root { --bg:#0e141b; --panel:#151e28; --fg:#e5eaf0; --muted:#9aa6b4; --line:#34414f;
-          --ai:#8aa9ff; --them:#6ccb97; --accent:#2b57cc; }
-  * { box-sizing: border-box; }
-  body { margin:0; font:15px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;
-         background:var(--bg); color:var(--fg); }
-  .wrap { max-width:900px; margin:0 auto; padding:24px 18px 60px; }
-  h1 { font-size:22px; margin:0 0 2px; }
-  .sub { color:var(--muted); margin:0 0 20px; }
-  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:16px; margin-bottom:16px; }
+  :root {
+    --bg:#0b1020; --panel:#121a33; --panel2:#0f1630; --line:#2a3560; --text:#e6eaf7; --muted:#93a0c6;
+    --info:#4f8cff; --ok:#22c55e; --warn:#f59e0b; --human:#a78bfa; --bad:#ef4444;
+    --ai:#8aa9ff; --them:#6ccb97; --accent:#4f46e5;
+  }
+  * { box-sizing:border-box; }
+  html,body { margin:0; }
+  body { font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,"Noto Sans Devanagari","Noto Sans Kannada",sans-serif;
+         background:var(--bg); color:var(--text); }
+  a { color:#9db4ff; }
+  .mono { font-family:ui-monospace,Menlo,Consolas,monospace; }
+
+  /* ---------- header ---------- */
+  header { position:sticky; top:0; z-index:20; background:rgba(11,16,32,.96); backdrop-filter:blur(6px);
+           border-bottom:1px solid var(--line); padding:10px 18px; }
+  .hrow { display:flex; gap:10px 14px; align-items:center; flex-wrap:wrap; }
+  .hrow + .hrow { margin-top:8px; }
+  .brand { font-weight:700; font-size:16px; letter-spacing:.01em; }
+  .brand small { color:var(--muted); font-weight:500; margin-left:6px; }
+  .spacer { flex:1; }
+  .chip { display:inline-flex; align-items:center; gap:6px; font:600 11px/1 ui-monospace,Menlo,monospace; letter-spacing:.05em;
+          padding:6px 9px; border-radius:6px; border:1px solid var(--line); color:var(--muted); background:var(--panel2); white-space:nowrap; }
+  .chip.red { background:#7f1d1d; border-color:#ef4444; color:#fff; }
+  .chip.green { background:#14532d; border-color:#22c55e; color:#fff; }
+  .chip.live { background:#b3261e; border-color:#b3261e; color:#fff; }
+  .chip.amber { background:#78350f; border-color:var(--warn); color:#fde68a; }
+  .chip.purple { background:#3b2a7a; border-color:var(--human); color:#ede9fe; }
+  .chip.blue { background:#16306b; border-color:var(--info); color:#dbe7ff; }
+  .chip.grey { opacity:.8; }
+  #chipInterrupted { background:#9a3412; border-color:#fb923c; color:#fff; opacity:.28; transition:opacity .25s, transform .25s; }
+  #chipInterrupted.flash { opacity:1; transform:scale(1.08); animation:pulse .5s ease-in-out 3; }
+  @keyframes pulse { 50% { box-shadow:0 0 0 6px rgba(251,146,60,.35); } }
+  .speak { display:inline-flex; align-items:center; gap:7px; font-weight:600; font-size:13px; color:var(--muted); }
+  .speak .dot { width:10px; height:10px; border-radius:50%; background:#475073; }
+  .speak.on { color:#c7d6ff; } .speak.on .dot { background:var(--ai); animation:beat .9s infinite; }
+  .speak.listen .dot { background:var(--them); }
+  @keyframes beat { 50% { transform:scale(1.5); opacity:.55; } }
+  .lat { display:flex; align-items:baseline; gap:10px; background:var(--panel2); border:1px solid var(--line); border-radius:8px; padding:5px 12px; }
+  .lat b { font-size:20px; } .lat b small { font-size:11px; color:var(--muted); font-weight:500; }
+  .lat .lbl { color:var(--muted); font-size:11px; max-width:250px; line-height:1.25; }
+  .lat .kv { color:var(--muted); font-size:12px; } .lat .kv b { font-size:13px; color:var(--text); }
+  #timer { font:600 15px ui-monospace,Menlo,monospace; }
+  #caseId { font:600 13px ui-monospace,Menlo,monospace; color:var(--text); }
+
+  /* ---------- layout ---------- */
+  .wrap { display:grid; grid-template-columns:minmax(0,1fr) 430px; gap:16px; padding:16px 18px 50px; max-width:1500px; margin:0 auto; align-items:start; }
+  @media (max-width:1000px){ .wrap { grid-template-columns:1fr; } }
+  .card { background:var(--panel); border:1px solid var(--line); border-radius:12px; padding:14px 16px; margin-bottom:14px; }
+  .card h2 { margin:0 0 10px; font-size:13px; letter-spacing:.07em; text-transform:uppercase; color:var(--muted); font-weight:700; }
   .row { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
   label { color:var(--muted); font-size:13px; }
-  select, button { font:inherit; border-radius:8px; border:1px solid var(--line); padding:9px 14px; }
-  select { background:var(--bg); color:var(--fg); }
-  button { background:var(--accent); color:#fff; border-color:var(--accent); cursor:pointer; }
-  button.secondary { background:transparent; color:var(--fg); }
+  select, button { font:inherit; border-radius:8px; border:1px solid var(--line); padding:8px 14px; }
+  select { background:var(--bg); color:var(--text); }
+  button { background:var(--accent); color:#fff; border-color:#6366f1; cursor:pointer; font-weight:600; }
+  button:hover { filter:brightness(1.1); }
+  button.secondary { background:transparent; color:var(--text); font-weight:500; border-color:var(--line); }
+  button.small { padding:5px 10px; font-size:12px; }
   button:disabled { opacity:.45; cursor:not-allowed; }
-  .pill { font:600 11px/1 ui-monospace,monospace; letter-spacing:.06em; padding:5px 9px;
-          border-radius:6px; border:1px solid var(--line); color:var(--muted); }
-  .pill.live { color:#fff; background:#b3261e; border-color:#b3261e; }
-  .ctx { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-top:12px; }
-  .ctx div { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:8px 10px; }
-  .ctx b { display:block; font-size:16px; } .ctx span { color:var(--muted); font-size:12px; }
-  #transcript { height:320px; overflow:auto; display:flex; flex-direction:column; gap:8px; }
-  .line { max-width:80%; padding:8px 12px; border-radius:10px; }
+  .ctx { display:grid; grid-template-columns:repeat(auto-fit,minmax(140px,1fr)); gap:10px; margin-top:12px; }
+  .ctx div { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:7px 10px; min-width:0; }
+  .ctx b { display:block; font-size:15px; overflow-wrap:anywhere; } .ctx span { color:var(--muted); font-size:12px; }
+  .status { color:var(--muted); font-size:13px; min-height:18px; margin:10px 0 0; }
+  .err { color:#fdba74; }
+  #banner { display:none; margin-bottom:14px; padding:12px 16px; border-radius:10px; font-weight:600; }
+  #banner.error { display:block; background:#4c1414; border:1px solid var(--bad); color:#fecaca; }
+  #banner.saved { display:block; background:#12351f; border:1px solid var(--ok); color:#bbf7d0; }
+  #banner a { color:#fff; }
+
+  /* ---------- transcript ---------- */
+  #transcript { height:340px; overflow:auto; display:flex; flex-direction:column; gap:8px; padding:2px 4px 2px 0; }
+  .line { max-width:82%; padding:8px 12px; border-radius:10px; overflow-wrap:anywhere; white-space:pre-wrap; }
   .line.asha { align-self:flex-start; background:#1a2742; border:1px solid var(--ai); }
   .line.them { align-self:flex-end; background:#14301f; border:1px solid var(--them); }
-  .who { font-size:11px; color:var(--muted); margin-bottom:2px; }
-  pre { background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:12px; overflow:auto; max-height:340px; }
-  .status { color:var(--muted); font-size:13px; min-height:18px; }
-  .err { color:#f0a167; }
+  .who { font-size:11px; color:var(--muted); margin-bottom:2px; display:flex; gap:8px; }
+  .who .t { font-family:ui-monospace,Menlo,monospace; opacity:.8; }
+  .marker { align-self:center; font:600 11px ui-monospace,Menlo,monospace; letter-spacing:.06em; color:#fdba74;
+            border:1px dashed #fb923c; border-radius:999px; padding:3px 12px; }
+  .empty { color:var(--muted); font-size:13px; padding:6px 2px; }
+  pre { margin:0; background:var(--bg); border:1px solid var(--line); border-radius:8px; padding:10px; overflow:auto; max-height:260px;
+        font:12px/1.45 ui-monospace,Menlo,monospace; white-space:pre-wrap; overflow-wrap:anywhere; }
+
+  /* ---------- human review ---------- */
+  .hr-card { background:linear-gradient(180deg,#2a1d5c,#1f1747); border:2px solid var(--human); border-radius:12px; padding:14px 16px; margin-bottom:14px; }
+  .hr-card .ttl { display:flex; gap:10px; align-items:center; font-weight:800; font-size:16px; color:#ede9fe; }
+  .hr-card .sum { margin:8px 0 0; color:#ddd6fe; }
+  .fu-card { background:linear-gradient(180deg,#12353a,#0e2a30); border:2px solid #14b8a6; border-radius:12px; padding:14px 16px; margin-bottom:14px; }
+  .fu-card .ttl { display:flex; gap:10px; align-items:center; font-weight:800; font-size:16px; color:#ccfbf1; }
+  .fu-card .sum { margin:8px 0 0; color:#99f6e4; }
+  .fu-card .meta { margin-top:8px; display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .lr-card { background:linear-gradient(180deg,#3a2a0c,#2b1f08); border:2px solid #f59e0b; border-radius:12px; padding:14px 16px; margin-bottom:14px; }
+  .lr-card .ttl { display:flex; gap:10px; align-items:center; font-weight:800; font-size:16px; color:#fef3c7; }
+  .lr-card .sum { margin:8px 0 0; color:#fde68a; }
+  .lr-card .meta { margin-top:8px; display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+  .hr-card .meta { margin-top:8px; display:flex; gap:8px; flex-wrap:wrap; }
+
+  /* ---------- readback ---------- */
+  .rb { border:1px solid var(--line); border-radius:12px; background:var(--panel2); padding:14px 16px; margin-bottom:14px; }
+  .rb.old { opacity:.55; }
+  .rb .top { display:flex; flex-wrap:wrap; gap:10px; align-items:center; justify-content:space-between; }
+  .rb .hd { font-weight:700; font-size:15px; } .rb .hd small { color:var(--muted); font-weight:500; margin-left:8px; }
+  table.v { width:100%; border-collapse:collapse; margin:12px 0 6px; font-size:14px; }
+  table.v th { text-align:left; color:var(--muted); font-size:11px; letter-spacing:.07em; text-transform:uppercase; border-bottom:1px solid var(--line); padding:5px 8px; }
+  table.v td { padding:7px 8px; border-bottom:1px solid #1d2850; }
+  table.v th.n, table.v td.n { text-align:right; font-family:ui-monospace,Menlo,monospace; white-space:nowrap; }
+  table.v tr.tot td { border-top:2px solid var(--line); border-bottom:0; font-weight:700; }
+  .bal { font-weight:700; } .bal.ok { color:var(--ok); } .bal.bad { color:var(--bad); }
+  .rb .say { color:#c3cdee; font-style:italic; margin:8px 0; }
+  .rb .foot { display:flex; gap:12px; align-items:center; flex-wrap:wrap; margin-top:10px; }
+  .btnlink { display:inline-block; background:var(--accent); color:#fff; text-decoration:none; padding:7px 14px; border-radius:8px; font-weight:600; font-size:13px; border:1px solid #6366f1; }
+  .note { color:var(--muted); font-size:12px; }
+
+  /* ---------- action timeline ---------- */
+  .side { position:sticky; top:104px; align-self:start; }
+  @media (max-width:1000px){ .side { position:static; } }
+  #timeline { max-height:calc(100vh - 190px); min-height:200px; overflow:auto; padding-right:4px; display:flex; flex-direction:column; gap:10px; }
+  .act { position:relative; background:var(--panel2); border:1px solid var(--line); border-left:5px solid var(--info); border-radius:10px; padding:10px 12px; }
+  .act.sev-success { border-left-color:var(--ok); } .act.sev-warn { border-left-color:var(--warn); }
+  .act.sev-human { border-left-color:var(--human); background:#1a1540; } .act.sev-error { border-left-color:var(--bad); }
+  .act .h { display:flex; align-items:center; gap:8px; }
+  .act .title { font-weight:700; flex:1; min-width:0; overflow-wrap:anywhere; }
+  .ico { width:18px; height:18px; flex:none; display:inline-flex; align-items:center; justify-content:center; font-weight:900; }
+  .spin { border:2.5px solid #33407a; border-top-color:var(--info); border-radius:50%; animation:sp .8s linear infinite; }
+  @keyframes sp { to { transform:rotate(360deg); } }
+  .tick { color:var(--ok); } .cross { color:var(--bad); }
+  .sevchip { font:700 10px/1 ui-monospace,Menlo,monospace; letter-spacing:.06em; padding:4px 7px; border-radius:5px; text-transform:uppercase; }
+  .sevchip.info { background:#16306b; color:#dbe7ff; } .sevchip.success { background:#14532d; color:#bbf7d0; }
+  .sevchip.warn { background:#78350f; color:#fde68a; } .sevchip.human { background:#4c1d95; color:#ede9fe; } .sevchip.error { background:#7f1d1d; color:#fecaca; }
+  .sevchip.run { background:#1d2850; color:#9db4ff; }
+  .act .sum { margin:6px 0 0 26px; color:#c3cdee; font-size:13px; overflow-wrap:anywhere; }
+  .act .meta { margin:6px 0 0 26px; display:flex; gap:8px; align-items:center; flex-wrap:wrap; color:var(--muted); font:12px ui-monospace,Menlo,monospace; }
+  .act .ms { color:#e6eaf7; font-weight:700; }
+  .act details { margin:8px 0 0 26px; }
+  .act summary { cursor:pointer; color:var(--muted); font-size:12px; }
+  .act details pre { margin-top:6px; max-height:180px; }
+  .corr { margin:8px 0 0 26px; border:2px solid var(--warn); border-radius:8px; background:#2b1d05; padding:8px 10px; }
+  .corr .ct { font:800 11px ui-monospace,Menlo,monospace; letter-spacing:.08em; color:#fde68a; margin-bottom:4px; }
+  .corr .cr { display:flex; gap:8px; align-items:baseline; flex-wrap:wrap; font-size:14px; }
+  .corr .f { color:#fcd9a0; font-family:ui-monospace,Menlo,monospace; font-size:12px; }
+  .corr .from { color:#fca5a5; text-decoration:line-through; font-weight:600; }
+  .corr .to { color:#86efac; font-weight:800; font-size:15px; }
+  .warns { margin:6px 0 0 26px; color:#fcd9a0; font-size:12px; }
+  .warns div::before { content:"⚠ "; }
+  .vtag { font:700 10px ui-monospace,Menlo,monospace; color:#c4b5fd; border:1px solid #6d5bd0; border-radius:4px; padding:2px 5px; }
 </style>
 </head>
 <body>
-<div class="wrap">
-  <h1>TrueUp AI · Live Gemini Voice Call</h1>
-  <p class="sub">Voice-native last-mile AR &amp; GST reconciliation — powered by Gemini Live.</p>
-
-  <div class="card">
-    <div class="row">
-      <label>Playbook</label>
-      <select id="playbook">
-        <option value="ar">AR &amp; bank-suspense</option>
-        <option value="gstr2b">GSTR-2B rescue</option>
-      </select>
-      <button class="secondary" id="load">Load demo case</button>
-      <span class="pill" id="state">idle</span>
-    </div>
-    <div class="ctx" id="ctx"></div>
+<header>
+  <div class="hrow">
+    <div class="brand">TrueUp AI<small>live voice call</small></div>
+    <span id="caseId">case —</span>
+    <span class="chip grey" id="srcBadge">NO CASE</span>
+    <span class="chip" id="modelChip">model —</span>
+    <span class="chip grey" id="toolsChip" style="display:none"></span>
+    <span class="spacer"></span>
+    <span class="speak listen" id="speak"><span class="dot"></span><span id="speakTxt">idle</span></span>
+    <span class="chip" id="chipInterrupted">⚡ INTERRUPTED</span>
+    <span class="chip" id="intCount" title="barge-ins this call">interruptions 0</span>
+    <span id="timer">00:00</span>
+    <span class="chip" id="state">idle</span>
   </div>
+  <div class="hrow">
+    <div class="lat" title="response latency (last user words -> first agent audio)">
+      <div class="lbl">response latency<br>(last user words → first agent audio)</div>
+      <b id="latLast">—<small> ms</small></b>
+      <span class="kv">median <b id="latMed">—</b></span>
+      <span class="kv">turns <b id="latN">0</b></span>
+    </div>
+    <span class="spacer"></span>
+    <a id="debugBtnSlot"></a>
+  </div>
+</header>
 
-  <div class="card">
-    <div class="row" style="justify-content:space-between">
+<div class="wrap">
+  <main>
+    <div id="banner"></div>
+
+    <div class="card">
       <div class="row">
+        <label for="playbook">Playbook</label>
+        <select id="playbook">
+          <option value="ar">AR &amp; bank-suspense</option>
+          <option value="gstr2b">GSTR-2B rescue</option>
+        </select>
+        <button class="secondary" id="load">Reload demo case</button>
+        <span class="spacer"></span>
         <button id="start" disabled>▶ Start call</button>
         <button id="end" class="secondary" disabled>■ End call</button>
       </div>
-      <button id="extract" class="secondary" disabled>Extract dispute terms →</button>
+      <div class="ctx" id="ctx"></div>
+      <p class="status" id="status"></p>
     </div>
-    <p class="status" id="status"></p>
-    <div id="transcript"></div>
-  </div>
 
-  <div class="card" id="extractCard" style="display:none">
-    <b>Structured dispute terms (Gemini)</b>
-    <pre id="extractOut"></pre>
-  </div>
+    <div id="alerts"></div>
+    <div id="readbacks"></div>
+
+    <div class="card">
+      <h2>Live transcript</h2>
+      <div id="transcript"><div class="empty">Transcript appears here — both sides, any language.</div></div>
+      <div class="row" style="margin-top:10px; justify-content:flex-end">
+        <button id="extract" class="secondary small" disabled>Extract dispute terms (post-call) →</button>
+      </div>
+    </div>
+
+    <div class="card" id="extractCard" style="display:none">
+      <h2>Structured dispute terms (Gemini, post-call)</h2>
+      <pre id="extractOut"></pre>
+    </div>
+  </main>
+
+  <aside class="side">
+    <div class="card" style="margin-bottom:0">
+      <h2 style="display:flex;justify-content:space-between;align-items:center">
+        <span>Agent action timeline</span><span class="note" id="actCount">0 actions</span>
+      </h2>
+      <div id="timeline"><div class="empty" id="tlEmpty">Tool calls the agent makes will appear here, live.</div></div>
+    </div>
+  </aside>
 </div>
 
 <script>
 const $ = s => document.querySelector(s);
+const DEBUG = new URLSearchParams(location.search).get("debug") === "1";
+const DEFAULT_DASH = "http://localhost:8501";
+
+// ---------------------------------------------------------------- state
 let caseData = null, ws = null, micCtx = null, playCtx = null, node = null, stream = null;
 let playTime = 0;
-const transcriptLines = [];
+let sources = [];                 // every scheduled AudioBufferSource (for barge-in stop)
+let dashboardUrl = DEFAULT_DASH;
+let turns = [];                   // {who,text,el,open,t_ms}
+let actions = new Map();          // id -> {el,...}
+let turnLat = [];                 // ms values, kind==="turn"
+let intCount = 0, lastAshaAt = 0, callStart = 0, timerHandle = null, callSaved = false;
 
-function setState(t, live=false){ const el=$("#state"); el.textContent=t; el.classList.toggle("live",live); }
+// ---------------------------------------------------------------- helpers
+function h(tag, attrs, ...kids){
+  const e = document.createElement(tag);
+  for (const [k,v] of Object.entries(attrs||{})){
+    if (v==null || v===false) continue;
+    if (k==="class") e.className = v;
+    else if (k==="text") e.textContent = v;
+    else if (k.startsWith("on")) e[k]=v;
+    else e.setAttribute(k, v);
+  }
+  for (const c of kids.flat()){ if (c==null||c===false) continue; e.append(c.nodeType? c : document.createTextNode(String(c))); }
+  return e;
+}
+function inr(n, dec){
+  const x = Number(n); if (!isFinite(x)) return String(n);
+  const neg = x<0, a = Math.abs(x);
+  const hasFrac = dec!=null ? dec : (Math.abs(a - Math.round(a)) > 1e-9 ? 2 : 0);
+  let [i,f] = a.toFixed(hasFrac).split(".");
+  if (i.length>3){ const last3=i.slice(-3); let rest=i.slice(0,-3); rest=rest.replace(/\B(?=(\d{2})+(?!\d))/g,","); i=rest+","+last3; }
+  return (neg?"-":"")+i+(f?"."+f:"");
+}
+function fmtVal(v){
+  if (v==null) return "—";
+  if (typeof v==="number") return inr(v);
+  if (typeof v==="string" && v.trim()!=="" && isFinite(Number(v))) return inr(Number(v));
+  if (typeof v==="object") return JSON.stringify(v);
+  return String(v);
+}
+function median(a){ if(!a.length) return null; const s=[...a].sort((x,y)=>x-y), m=s.length>>1; return s.length%2? s[m] : (s[m-1]+s[m])/2; }
+function mmss(ms){ const s=Math.floor(ms/1000); return String(Math.floor(s/60)).padStart(2,"0")+":"+String(s%60).padStart(2,"0"); }
+function setState(t, cls){ const el=$("#state"); el.textContent=t; el.className="chip "+(cls||""); }
 function status(t, err=false){ const el=$("#status"); el.textContent=t; el.classList.toggle("err",err); }
+function showBanner(kind, nodes){ const b=$("#banner"); b.className=kind; b.replaceChildren(...[].concat(nodes)); }
+function scrollEnd(el){ el.scrollTop = el.scrollHeight; }
 
-$("#load").onclick = async () => {
+// ---------------------------------------------------------------- header: timer, speaking, latency
+function startTimer(){
+  if (timerHandle) return;
+  callStart = Date.now();
+  timerHandle = setInterval(()=>{ $("#timer").textContent = mmss(Date.now()-callStart); }, 500);
+}
+function stopTimer(){ if (timerHandle){ clearInterval(timerHandle); timerHandle=null; } }
+setInterval(()=>{
+  const audio = playCtx && playTime > playCtx.currentTime + 0.03;
+  const speaking = audio || (Date.now()-lastAshaAt < 1400);
+  const el=$("#speak");
+  el.classList.toggle("on", speaking);
+  el.classList.toggle("listen", !speaking);
+  $("#speakTxt").textContent = speaking ? "Asha speaking" : (timerHandle ? "listening" : "idle");
+}, 120);
+
+function flashInterrupted(){
+  intCount++; $("#intCount").textContent = "interruptions "+intCount;
+  const c=$("#chipInterrupted"); c.classList.remove("flash"); void c.offsetWidth; c.classList.add("flash");
+  clearTimeout(flashInterrupted._t); flashInterrupted._t=setTimeout(()=>c.classList.remove("flash"), 2600);
+}
+function updateLatency(ms){
+  turnLat.push(ms);
+  $("#latLast").innerHTML = ""; $("#latLast").append(String(Math.round(ms)), h("small",{text:" ms"}));
+  $("#latMed").textContent = Math.round(median(turnLat))+" ms";
+  $("#latN").textContent = turnLat.length;
+}
+function setSource(src){
+  const b=$("#srcBadge");
+  if (src==="demo"){ b.textContent="DEMO DATA"; b.className="chip red"; }
+  else if (src==="tally"){ b.textContent="LIVE TALLY"; b.className="chip green"; }
+  else { b.textContent=String(src||"NO CASE").toUpperCase(); b.className="chip grey"; }
+}
+
+// ---------------------------------------------------------------- session reset
+function resetSession(){
+  turns=[]; actions=new Map(); turnLat=[]; intCount=0; callSaved=false; lastAshaAt=0;
+  $("#transcript").replaceChildren(h("div",{class:"empty",text:"Transcript appears here — both sides, any language."}));
+  $("#timeline").replaceChildren(h("div",{class:"empty",id:"tlEmpty",text:"Tool calls the agent makes will appear here, live."}));
+  $("#actCount").textContent="0 actions";
+  $("#alerts").replaceChildren(); $("#readbacks").replaceChildren();
+  $("#banner").className=""; $("#banner").replaceChildren();
+  $("#latLast").innerHTML="—<small> ms</small>"; $("#latMed").textContent="—"; $("#latN").textContent="0";
+  $("#intCount").textContent="interruptions 0"; $("#timer").textContent="00:00";
+  $("#extractCard").style.display="none";
+  stopTimer();
+}
+
+// ---------------------------------------------------------------- event handler (shared by WebSocket and __replay)
+function handleEvent(m){
+  if (!m || typeof m!=="object") return;
+  switch (m.type){
+    case "case": onCase(m); break;
+    case "status": status(m.text||""); break;
+    case "error": onError(m); break;
+    case "transcript": onTranscript(m); break;
+    case "action": onAction(m); break;
+    case "readback": onReadback(m); break;
+    case "human_review": onHumanReview(m); break;
+    case "followup": onFollowup(m); break;
+    case "learning": onLearning(m); break;
+    case "approval_update": onApproval(m); break;
+    case "latency": if (m.kind==="turn") updateLatency(m.ms); break;
+    case "interrupted": onInterrupted(); break;
+    case "turn_complete": closeOpenTurns(); break;
+    case "call_saved": onSaved(m); break;
+    default: console.debug("unhandled event", m);
+  }
+}
+
+function onCase(m){
+  if (m.dashboard_url) dashboardUrl = m.dashboard_url;
+  $("#caseId").textContent = "case #"+(m.case_id ?? "—")+(m.call_id!=null? " · call "+m.call_id : "");
+  setSource(m.source);
+  $("#modelChip").textContent = m.model || "model —";
+  const tc=$("#toolsChip");
+  if (m.tools===false){ tc.style.display=""; tc.textContent="TOOLS OFF"; tc.className="chip amber"; }
+  else if (m.tools===true){ tc.style.display=""; tc.textContent="TOOLS ON"; tc.className="chip blue"; }
+  else tc.style.display="none";
+  startTimer();
+  setState("LIVE","live");
+}
+function onError(m){
+  const t = m.text || "unknown error";
+  showBanner("error", [h("b",{text:"Error: "}), t]);
+  status(t, true);
+}
+function onSaved(m){
+  callSaved = true;
+  if (m.dashboard_url) dashboardUrl = m.dashboard_url;
+  stopTimer();
+  setState("saved","green");
+  showBanner("saved", ["✔ Call saved"+(m.call_id!=null?" (call "+m.call_id+")":"")+" — ", h("a",{href:dashboardUrl,target:"_blank",rel:"noopener",text:"open dashboard"}), " to review & approve."]);
+}
+function onInterrupted(){
+  flashInterrupted();
+  stopAllPlayback();
+  lastAshaAt = 0;
+  closeOpenTurns();
+  const t=$("#transcript"); clearEmpty(t);
+  t.append(h("div",{class:"marker",text:"⚡ INTERRUPTED"})); scrollEnd(t);
+}
+
+// ---------------------------------------------------------------- transcript
+function clearEmpty(t){ const e=t.querySelector(".empty"); if(e) e.remove(); }
+function closeOpenTurns(){ turns.forEach(x=>x.open=false); }
+function onTranscript(m){
+  const who = m.who==="asha" ? "asha" : "them";
+  const text = m.text ?? "";
+  if (who==="asha") lastAshaAt = Date.now();
+  const t=$("#transcript"); clearEmpty(t);
+  const last = turns[turns.length-1];
+  if (last && last.open && last.who===who){
+    const sep = (last.text && !/\s$/.test(last.text) && !/^\s/.test(text) && /[.?!।]$/.test(last.text)) ? " " : "";
+    last.text += sep + text;
+    last.body.textContent = last.text.trim();
+  } else {
+    closeOpenTurns();
+    const body = h("div",{class:"txt",text:text.trim()});
+    const el = h("div",{class:"line "+who},
+      h("div",{class:"who"}, h("span",{text: who==="asha" ? "Asha (agent)" : "Counterparty"}),
+        m.t_ms!=null ? h("span",{class:"t",text:"t+"+(m.t_ms/1000).toFixed(1)+"s"}) : null),
+      body);
+    turns.push({who, text, el, body, open:true});
+    t.append(el);
+  }
+  scrollEnd(t);
+  $("#extract").disabled = !turns.length || !caseData;
+}
+
+// ---------------------------------------------------------------- action timeline
+const SEV_LABEL = {info:"Info", success:"Done", warn:"Warning", human:"Human required", error:"Error"};
+function changedFieldsOf(result){
+  if (!result || typeof result!=="object") return null;
+  const cf = result.changed_fields || (result.response && result.response.changed_fields);
+  return cf && typeof cf==="object" && Object.keys(cf).length ? cf : null;
+}
+function onAction(m){
+  const id = m.id ?? (m.tool+"-"+actions.size);
+  let a = actions.get(id);
+  const tl=$("#timeline"); const e=$("#tlEmpty"); if (e) e.remove();
+  if (!a){
+    a = {id, el:h("div",{class:"act sev-info"})};
+    actions.set(id, a); tl.append(a.el);
+    $("#actCount").textContent = actions.size+(actions.size===1?" action":" actions");
+  }
+  if (m.tool) a.tool=m.tool;
+  if (m.title) a.title=m.title;
+  if (m.args!==undefined && m.args!==null) a.args=m.args;
+  if (m.summary) a.summary=m.summary;
+  a.phase = m.phase;
+  if (m.phase!=="started"){
+    a.ms = m.ms; a.result = m.result;
+    a.severity = m.phase==="error" ? "error" : (m.severity || "success");
+  } else a.severity = m.severity || "info";
+  renderAction(a);
+  scrollEnd(tl);
+}
+function renderAction(a){
+  const done = a.phase==="done", errd = a.phase==="error", run = a.phase==="started";
+  const cf = done ? changedFieldsOf(a.result) : null;
+  let sev = a.severity || "info";
+  if (cf) sev = "warn";
+  const label = run ? "Running" : errd ? "Error" : cf ? "Corrected" : (SEV_LABEL[sev]||sev);
+  const chipCls = run ? "run" : (errd ? "error" : sev);
+  a.el.className = "act sev-"+(errd?"error":(run?"info":sev));
+  const ico = run ? h("span",{class:"ico spin"}) : errd ? h("span",{class:"ico cross",text:"✕"}) : h("span",{class:"ico tick",text:"✓"});
+  const ver = a.result && a.result.version!=null ? h("span",{class:"vtag",text:"v"+a.result.version}) : null;
+  const kids = [
+    h("div",{class:"h"}, ico, h("div",{class:"title",text:a.title || a.tool || "action"}), ver, h("span",{class:"sevchip "+chipCls,text:label}))
+  ];
+  if (a.summary) kids.push(h("div",{class:"sum",text:a.summary}));
+  if (errd && a.result && (a.result.error || typeof a.result==="string"))
+    kids.push(h("div",{class:"sum err",text:String(a.result.error || a.result)}));
+  if (cf){
+    kids.push(h("div",{class:"corr"},
+      h("div",{class:"ct",text:"CORRECTED BY CUSTOMER — terms overwritten"}),
+      Object.entries(cf).map(([f,v])=>h("div",{class:"cr"},
+        h("span",{class:"f",text:f}),
+        h("span",{class:"from",text:fmtVal(v && typeof v==="object" ? v.from : null)}),
+        h("span",{text:"→"}),
+        h("span",{class:"to",text:fmtVal(v && typeof v==="object" ? v.to : v)})))));
+  }
+  const warns = done && a.result && Array.isArray(a.result.warnings) ? a.result.warnings : [];
+  if (warns.length) kids.push(h("div",{class:"warns"}, warns.map(w=>h("div",{text:typeof w==="string"?w:JSON.stringify(w)}))));
+  kids.push(h("div",{class:"meta"},
+    h("span",{text:a.tool||""}),
+    run ? h("span",{text:"running…"}) : (a.ms!=null ? h("span",{},"tool time ",h("span",{class:"ms",text:Math.round(a.ms)+" ms"})) : null)));
+  const dets = [];
+  if (a.args!=null) dets.push(h("details",{}, h("summary",{text:"args"}), h("pre",{text:JSON.stringify(a.args,null,2)})));
+  if (a.result!=null && !run) dets.push(h("details",{}, h("summary",{text:"result"}), h("pre",{text:JSON.stringify(a.result,null,2)})));
+  kids.push(...dets);
+  // preserve open <details> across re-render
+  const wasOpen = [...a.el.querySelectorAll("details")].map(d=>d.open);
+  a.el.replaceChildren(...kids);
+  a.el.querySelectorAll("details").forEach((d,i)=>{ if (wasOpen[i]) d.open=true; });
+}
+
+// ---------------------------------------------------------------- read-back card
+const rbCards = new Map();   // approval_id -> {el, pill}
+function normSide(s){ s=String(s||"").toLowerCase(); return s.startsWith("d") ? "Dr" : s.startsWith("c") ? "Cr" : s; }
+const PILL = {
+  PENDING_HUMAN_APPROVAL:["PENDING HUMAN APPROVAL","amber"], APPROVED:["APPROVED","green"], POSTED:["APPROVED · POSTED","green"],
+  REJECTED:["REJECTED","red"], SUPERSEDED:["SUPERSEDED","grey"], RESOLVED:["RESOLVED","green"]
+};
+function setPill(el, status){
+  const key = String(status||"").toUpperCase().replace(/[\s-]+/g,"_");
+  const [txt,cls] = PILL[key] || [String(status||"UNKNOWN").replace(/_/g," ").toUpperCase(), "blue"];
+  el.textContent = txt; el.className = "chip "+cls;
+}
+function onReadback(m){
+  const lines = Array.isArray(m.lines) ? m.lines : [];
+  const dr = m.dr_total ?? lines.filter(l=>normSide(l.side)==="Dr").reduce((s,l)=>s+Number(l.amount||0),0);
+  const cr = m.cr_total ?? lines.filter(l=>normSide(l.side)==="Cr").reduce((s,l)=>s+Number(l.amount||0),0);
+  const balanced = Math.abs(Number(dr)-Number(cr)) < 0.005;
+  const pill = h("span",{class:"chip amber"}); setPill(pill, m.status || "PENDING_HUMAN_APPROVAL");
+  const tbl = h("table",{class:"v"},
+    h("thead",{}, h("tr",{}, h("th",{text:"Ledger"}), h("th",{text:"Side"}), h("th",{class:"n",text:"Debit (₹)"}), h("th",{class:"n",text:"Credit (₹)"}))),
+    h("tbody",{},
+      lines.map(l=>{ const s=normSide(l.side); return h("tr",{},
+        h("td",{text:l.ledger}), h("td",{text:s}),
+        h("td",{class:"n",text: s==="Dr" ? inr(l.amount,2) : ""}), h("td",{class:"n",text: s==="Cr" ? inr(l.amount,2) : ""})); }),
+      h("tr",{class:"tot"}, h("td",{text:"Total"}), h("td",{},
+          h("span",{class:"bal "+(balanced?"ok":"bad"),text: balanced ? "balanced ✔" : "NOT BALANCED ✘"})),
+        h("td",{class:"n",text:inr(dr,2)}), h("td",{class:"n",text:inr(cr,2)}))));
+  const card = h("div",{class:"rb"},
+    h("div",{class:"top"},
+      h("div",{class:"hd"},"Voucher read-back", h("small",{class:"mono",text:
+        [m.voucher_number? "No. "+m.voucher_number : null, m.date? m.date : null, m.approval_id!=null? "approval #"+m.approval_id : null].filter(Boolean).join("  ·  ")})),
+      pill),
+    tbl,
+    m.text ? h("div",{class:"say",text:"“"+m.text+"”"}) : null,
+    h("div",{class:"foot"},
+      h("a",{class:"btnlink",href:dashboardUrl,target:"_blank",rel:"noopener",text:"Open dashboard to approve →"}),
+      h("span",{class:"note",text:"Nothing is posted to Tally until a human approves."})));
+  // older read-backs dim
+  document.querySelectorAll("#readbacks .rb").forEach(x=>x.classList.add("old"));
+  $("#readbacks").prepend(card);
+  rbCards.set(String(m.approval_id), {el:card, pill});
+}
+function onApproval(m){
+  const c = rbCards.get(String(m.approval_id));
+  if (c){ setPill(c.pill, m.status); if (/^(approved|posted)/i.test(m.status)) c.el.classList.remove("old"); }
+  const al = [...document.querySelectorAll("#alerts [data-review]")].find(x=>x.dataset.review===String(m.approval_id));
+  if (al){ const ch=al.querySelector(".chip.state"); if (ch) setPill(ch, m.status); }
+}
+
+// ---------------------------------------------------------------- human review card
+function onHumanReview(m){
+  const st = h("span",{class:"chip purple state",text:"AWAITING HUMAN"});
+  $("#alerts").prepend(h("div",{class:"hr-card","data-review":m.review_id ?? ""},
+    h("div",{class:"ttl"}, h("span",{text:"🧑‍💼"}), "Human review requested", h("span",{class:"spacer"}), st),
+    h("p",{class:"sum",text:m.summary || ""}),
+    h("div",{class:"meta"},
+      h("span",{class:"chip purple",text:"reason: "+(m.reason_code||"other")}),
+      m.review_id!=null ? h("span",{class:"chip purple",text:"review #"+m.review_id}) : null,
+      h("a",{class:"btnlink",href:dashboardUrl,target:"_blank",rel:"noopener",text:"Open dashboard →"}))));
+}
+
+function onFollowup(m){
+  const kindTxt = m.kind==="gst_filing" ? "GSTR-1 filing follow-up" : "Payment follow-up";
+  const old = $("#alerts").querySelector(`.fu-card[data-fu="${m.followup_id}"]`); if (old) old.remove();
+  $("#alerts").prepend(h("div",{class:"fu-card","data-fu":m.followup_id ?? ""},
+    h("div",{class:"ttl"}, h("span",{text:"📅"}), (m.action==="updated" ? "Follow-up rescheduled" : "Follow-up scheduled"), h("span",{class:"spacer"}),
+      h("span",{class:"chip blue",text:"ALERT SET"})),
+    h("p",{class:"sum",text:m.title || ""}),
+    h("div",{class:"meta"},
+      h("span",{class:"chip blue",text:kindTxt}),
+      h("span",{class:"chip blue",text:"due "+(m.due_text||m.due_date)}),
+      h("span",{class:"chip blue",text:"alert raised on the dashboard"}),
+      h("a",{class:"btnlink",href:dashboardUrl,target:"_blank",rel:"noopener",text:"Open dashboard →"}))));
+}
+
+function onLearning(m){
+  const old = $("#alerts").querySelector(`.lr-card[data-lr="${m.learning_id}"]`); if (old) old.remove();
+  $("#alerts").prepend(h("div",{class:"lr-card","data-lr":m.learning_id ?? ""},
+    h("div",{class:"ttl"}, h("span",{text:"🧠"}), (m.action==="updated" ? "Learning updated" : "New learning saved"), h("span",{class:"spacer"}),
+      h("span",{class:"chip amber",text:"REMEMBERED"})),
+    h("p",{class:"sum",text:(m.counterparty||"")+": "+(m.label||"")+" → "+(m.value||"")}),
+    h("p",{class:"sum",text:m.effect || ""}),
+    h("div",{class:"meta"},
+      h("a",{class:"btnlink",href:dashboardUrl,target:"_blank",rel:"noopener",text:"See it in the Learnings tab →"}))));
+}
+
+// ---------------------------------------------------------------- case loading
+async function loadCase(){
   const pb = $("#playbook").value;
-  status("loading demo case…");
+  status("loading demo case…"); $("#start").disabled = true;
   try {
-    const r = await fetch(`/api/demo_case?playbook=${pb}`);
+    const r = await fetch(`/api/demo_case?playbook=${encodeURIComponent(pb)}`);
+    if (!r.ok) throw new Error("HTTP "+r.status);
     caseData = await r.json();
+    if (caseData.error) throw new Error(caseData.error);
     const v = caseData.variables || {};
-    $("#ctx").innerHTML = `
-      <div><span>Counterparty</span><b>${v.party_name||'—'}</b></div>
-      <div><span>Invoice</span><b>${v.invoice_no||'—'}</b></div>
-      <div><span>Amount due (₹)</span><b>${v.amount_due||'—'}</b></div>
-      <div><span>Suspense (₹)</span><b>${v.suspense_amount||'—'}</b></div>
-      <div><span>Opens in</span><b>${v.start_language||'—'}</b></div>`;
+    $("#caseId").textContent = "case #"+(caseData.case_id ?? "—");
+    setSource(caseData.source);
+    $("#ctx").replaceChildren(
+      ...[["Counterparty",v.party_name],["Invoice",v.invoice_no],["Amount due (₹)",v.amount_due],["Suspense (₹)",v.suspense_amount],["Opens in",v.start_language]]
+        .map(([k,val])=>h("div",{}, h("span",{text:k}), h("b",{text: val ?? "—"}))));
     $("#start").disabled = false;
     status("demo case loaded — press Start call");
-  } catch(e){ status("could not load case: "+e, true); }
-};
+  } catch(e){ caseData=null; status("could not load case: "+e, true); }
+}
+$("#load").onclick = loadCase;
+$("#playbook").onchange = loadCase;
 
+// ---------------------------------------------------------------- call
 $("#start").onclick = async () => {
   if(!caseData){ status("load a case first", true); return; }
+  // Create AND resume both AudioContexts right here, synchronously inside the click (a user gesture).
+  // Creating them after the microphone-permission `await` can leave them 'suspended' = Asha is silent.
+  try{ playCtx && playCtx.close(); }catch(e){}
+  playCtx = new (window.AudioContext||window.webkitAudioContext)({sampleRate:24000});
+  micCtx = new (window.AudioContext||window.webkitAudioContext)();
+  playCtx.resume(); micCtx.resume();
   try {
     stream = await navigator.mediaDevices.getUserMedia({audio:{channelCount:1, echoCancellation:true, noiseSuppression:true}});
   } catch(e){ status("microphone denied: "+e, true); return; }
 
-  playCtx = new (window.AudioContext||window.webkitAudioContext)({sampleRate:24000});
-  playTime = playCtx.currentTime;
-  micCtx = new (window.AudioContext||window.webkitAudioContext)();
+  resetSession();
+  playTime = playCtx.currentTime; sources = [];
+  playCtx.resume().then(()=>{ if(playCtx.state!=="running") status("audio output is "+playCtx.state+" - click the page, then check your speakers/headphones", true); });
   const src = micCtx.createMediaStreamSource(stream);
   node = micCtx.createScriptProcessor(4096, 1, 1);
   const inRate = micCtx.sampleRate, outRate = 16000;
@@ -117,53 +604,52 @@ $("#start").onclick = async () => {
   ws = new WebSocket(`${proto}://${location.host}/ws`);
   ws.binaryType = "arraybuffer";
   ws.onopen = () => {
-    ws.send(JSON.stringify({playbook: caseData.playbook, variables: caseData.variables}));
-    setState("LIVE", true); $("#start").disabled=true; $("#end").disabled=false;
+    ws.send(JSON.stringify({type:"hello", playbook: caseData.playbook, case_id: caseData.case_id ?? null, variables: caseData.variables || {}}));
+    setState("LIVE","live"); $("#start").disabled=true; $("#end").disabled=false; $("#playbook").disabled=true;
+    startTimer();
     status("call connected — speak as the counterparty");
   };
   ws.onmessage = (ev) => {
-    if(typeof ev.data === "string"){
-      const m = JSON.parse(ev.data);
-      if(m.type==="transcript") addLine(m.who, m.text);
-      else if(m.type==="status") status(m.text);
-      else if(m.type==="error") status(m.text, true);
+    if (typeof ev.data === "string"){
+      let m; try { m = JSON.parse(ev.data); } catch(e){ console.warn("bad frame", e); return; }
+      handleEvent(m);
     } else {
+      lastAshaAt = Date.now();
       playPcm(new Int16Array(ev.data));
     }
   };
-  ws.onclose = () => { setState("ended"); status("call ended"); cleanup(); $("#extract").disabled = transcriptLines.length===0; };
+  ws.onclose = () => {
+    stopTimer(); stopAllPlayback();
+    if (!callSaved) setState("ended"); status("call ended");
+    cleanup(); $("#playbook").disabled=false; $("#start").disabled=!caseData;
+    $("#extract").disabled = turns.length===0;
+  };
   ws.onerror = () => status("websocket error", true);
 
   node.onaudioprocess = (e) => {
     if(!ws || ws.readyState!==1) return;
     const f32 = e.inputBuffer.getChannelData(0);
-    const ds = downsample(f32, inRate, outRate);
-    ws.send(floatToPCM16(ds));
+    ws.send(floatToPCM16(downsample(f32, inRate, outRate)));
   };
   src.connect(node); node.connect(micCtx.destination);
 };
-
 $("#end").onclick = () => { if(ws && ws.readyState===1) ws.send(JSON.stringify({type:"end"})); };
 
+// ---------------------------------------------------------------- secondary: post-call extraction
 $("#extract").onclick = async () => {
   status("extracting with Gemini…");
-  const r = await fetch("/api/extract", {method:"POST", headers:{"Content-Type":"application/json"},
-    body: JSON.stringify({playbook: caseData.playbook, transcript: transcriptLines.join("\n")})});
-  const out = await r.json();
-  $("#extractCard").style.display="block";
-  $("#extractOut").textContent = JSON.stringify(out.ok ? out.extracted : {error: out.error}, null, 2);
-  status(out.ok ? "extracted ✓" : "extraction failed", !out.ok);
+  try {
+    const r = await fetch("/api/extract", {method:"POST", headers:{"Content-Type":"application/json"},
+      body: JSON.stringify({playbook: caseData ? caseData.playbook : $("#playbook").value,
+        transcript: turns.map(t=>(t.who==="asha"?"Asha: ":"Them: ")+t.text.trim()).join("\n")})});
+    const out = await r.json();
+    $("#extractCard").style.display="block";
+    $("#extractOut").textContent = JSON.stringify(out.ok ? out.extracted : {error: out.error}, null, 2);
+    status(out.ok ? "extracted ✓" : "extraction failed", !out.ok);
+  } catch(e){ status("extraction failed: "+e, true); }
 };
 
-function addLine(who, text){
-  transcriptLines.push(`${who==="asha"?"Asha":"Them"}: ${text}`);
-  const d = document.createElement("div");
-  d.className = "line "+(who==="asha"?"asha":"them");
-  d.innerHTML = `<div class="who">${who==="asha"?"Asha (agent)":"Counterparty"}</div>${text}`;
-  const t = $("#transcript"); t.appendChild(d); t.scrollTop = t.scrollHeight;
-}
-
-// --- audio helpers ---
+// ---------------------------------------------------------------- audio
 function downsample(buf, inRate, outRate){
   if(outRate===inRate) return buf;
   const ratio = inRate/outRate, len = Math.round(buf.length/ratio), out = new Float32Array(len);
@@ -180,20 +666,92 @@ function floatToPCM16(f32){
 }
 function playPcm(int16){
   if(!playCtx) return;
+  if(playCtx.state==='suspended') playCtx.resume();
   const f32 = new Float32Array(int16.length);
   for(let i=0;i<int16.length;i++) f32[i]= int16[i]/0x8000;
   const buf = playCtx.createBuffer(1, f32.length, 24000);
   buf.getChannelData(0).set(f32);
   const src = playCtx.createBufferSource(); src.buffer=buf; src.connect(playCtx.destination);
+  src.onended = () => { const i=sources.indexOf(src); if(i>=0) sources.splice(i,1); };
   const now = playCtx.currentTime; if(playTime<now) playTime=now;
   src.start(playTime); playTime += buf.duration;
+  sources.push(src);
+}
+// Barge-in: kill every queued/playing chunk and reset the playback clock.
+function stopAllPlayback(){
+  for (const s of sources){ try{ s.onended=null; s.stop(); }catch(e){} try{ s.disconnect(); }catch(e){} }
+  sources = [];
+  if (playCtx) playTime = playCtx.currentTime;
 }
 function cleanup(){
   try{ node && node.disconnect(); }catch(e){}
   try{ stream && stream.getTracks().forEach(t=>t.stop()); }catch(e){}
   try{ micCtx && micCtx.close(); }catch(e){}
+  try{ playCtx && playCtx.close(); }catch(e){}
   $("#end").disabled=true;
 }
+
+// ---------------------------------------------------------------- testability: replay without a microphone
+window.__handleEvent = handleEvent;
+window.__replay = async function(events, delayMs=300){
+  resetSession();
+  for (const ev of events){
+    handleEvent(ev);
+    if (delayMs>0) await new Promise(r=>setTimeout(r, delayMs));
+  }
+  return events.length;
+};
+const SAMPLE = [
+  {type:"case", case_id:7, call_id:12, playbook:"ar", model:"gemini-live-2.5-flash-native-audio", source:"demo", tools:true, dashboard_url:"http://localhost:8501"},
+  {type:"status", text:"connected · ar · opening in Kannada"},
+  {type:"transcript", who:"asha", text:"ನಮಸ್ಕಾರ! ನಾನು TrueUp ನಿಂದ ಆಶಾ ಮಾತಾಡ್ತಿದ್ದೀನಿ. Kaveri Enterprises ಅವರೇ ಇದ್ದಾರಾ?", t_ms:900},
+  {type:"transcript", who:"them", text:"हाँ बोलिए, invoice 1 के बारे में है ना?", t_ms:4200},
+  {type:"action", id:"a1", phase:"started", tool:"lookup_invoice", args:{invoice_no:"1"}, title:"Look up invoice 1", summary:"Reading invoice from books…", severity:"info"},
+  {type:"action", id:"a1", phase:"done", tool:"lookup_invoice", args:{invoice_no:"1"}, title:"Look up invoice 1", summary:"Invoice 1 · Rs 2,36,000 · 40 days overdue", severity:"success", ms:412,
+    result:{ok:true, invoice_no:"1", party:"KAVERI Enterprises-HUBLI", invoice_date:"2026-11-02", due_date:"2026-11-17", days_overdue:25, taxable:200000, gst:36000, invoice_total:236000, outstanding:236000}},
+  {type:"latency", ms:412, kind:"tool", basis:"tool"},
+  {type:"latency", ms:1180, kind:"turn", basis:"last user transcript -> first agent audio"},
+  {type:"transcript", who:"asha", text:"Haan ji. Invoice 1 ka Rs 2,36,000 baaki dikh raha hai — aapka payment aaya hai kya?", t_ms:6100},
+  {type:"interrupted"},
+  {type:"transcript", who:"them", text:"Wait — we paid ₹1,00,000 by NEFT, TDS 200, and a credit note of 5,000 for the rusted shafts.", t_ms:9800},
+  {type:"action", id:"a2", phase:"started", tool:"record_dispute_terms", args:{paid_amount:100000, tds_amount:200, other_deductions_amount:5000, other_deductions_reason:"rusted shafts"}, title:"Record dispute terms", summary:"Saving terms…", severity:"info"},
+  {type:"action", id:"a2", phase:"done", tool:"record_dispute_terms", args:{paid_amount:100000, tds_amount:200, other_deductions_amount:5000, other_deductions_reason:"rusted shafts"}, title:"Record dispute terms (v1)", summary:"Paid 1,00,000 · TDS 200 · credit note 5,000", severity:"info", ms:238,
+    result:{ok:true, version:1, computed:{invoice_total:236000, settled:105200, balance_after:130800}, warnings:[], changed_fields:{}}},
+  {type:"transcript", who:"asha", text:"Samajh gayi. Let me confirm — credit note 5,000 for the 20 rusted shafts?", t_ms:12300},
+  {type:"transcript", who:"them", text:"Actually no, sorry — it's 4,720, 20 shafts at 200 plus 18% GST. Correction.", t_ms:15700},
+  {type:"action", id:"a3", phase:"started", tool:"record_dispute_terms", args:{paid_amount:100000, tds_amount:200, other_deductions_amount:4720, correction_note:"credit note 4,720 incl. GST"}, title:"Record dispute terms", summary:"Saving corrected terms…", severity:"info"},
+  {type:"action", id:"a3", phase:"done", tool:"record_dispute_terms", args:{paid_amount:100000, tds_amount:200, other_deductions_amount:4720, correction_note:"credit note 4,720 incl. GST"}, title:"Record dispute terms (v2 — corrected)", summary:"Credit note corrected 5,000 → 4,720; balance now Rs 1,31,080", severity:"warn", ms:251,
+    result:{ok:true, version:2, computed:{invoice_total:236000, settled:104920, balance_after:131080},
+      warnings:["TDS Rs 200 = 0.1% of taxable 2,00,000 under 194Q — OK"],
+      changed_fields:{other_deductions_amount:{from:5000, to:4720}, correction_note:{from:null, to:"credit note 4,720 incl. GST"}}}},
+  {type:"latency", ms:251, kind:"tool", basis:"tool"},
+  {type:"latency", ms:1460, kind:"turn", basis:"last user transcript -> first agent audio"},
+  {type:"transcript", who:"asha", text:"Let me confirm: payment of Rs 1,00,000, TDS Rs 200, credit note Rs 4,720. Balance Rs 1,31,080 by 18 December. Is that correct?", t_ms:19000},
+  {type:"transcript", who:"them", text:"Yes, that's correct. Also please change our bank account to a new one.", t_ms:24100},
+  {type:"action", id:"a4", phase:"started", tool:"propose_settlement_voucher", args:{customer_confirmed:true, terms_version:2}, title:"Propose settlement voucher", summary:"Building journal…", severity:"info"},
+  {type:"action", id:"a4", phase:"done", tool:"propose_settlement_voucher", args:{customer_confirmed:true, terms_version:2}, title:"Propose settlement voucher", summary:"Journal TAU-1 queued for human approval — not posted to Tally", severity:"success", ms:536,
+    result:{ok:true, approval_id:31, voucher_number:"TAU-1", status:"PENDING_HUMAN_APPROVAL", posted_to_tally:false}},
+  {type:"readback", approval_id:31, voucher_number:"TAU-1", date:"2026-12-02",
+    lines:[{ledger:"Bank Suspense A/c", side:"Dr", amount:100000},{ledger:"TDS Receivable", side:"Dr", amount:200},{ledger:"Sales Returns", side:"Dr", amount:4720},{ledger:"KAVERI Enterprises-HUBLI", side:"Cr", amount:104920}],
+    dr_total:104920, cr_total:104920, text:"Journal TAU-1 dated 2 December 2026, Rs 1,04,920 against invoice 1. Pending human approval.", status:"PENDING_HUMAN_APPROVAL"},
+  {type:"action", id:"a5", phase:"started", tool:"request_human_review", args:{reason_code:"bank_account_change", urgency:"high"}, title:"Request human review", summary:"Escalating…", severity:"info"},
+  {type:"action", id:"a5", phase:"done", tool:"request_human_review", args:{reason_code:"bank_account_change", urgency:"high"}, title:"Request human review", summary:"Bank-detail change cannot be done on a call — routed to finance", severity:"human", ms:174,
+    result:{ok:true, review_id:9, spoken_ack:"I can't change bank details on a call; our finance team will verify through your registered contact."}},
+  {type:"human_review", review_id:9, reason_code:"bank_account_change", summary:"Customer asked to change bank account on the call. Verify via registered contact before any payment to a new account."},
+  {type:"latency", ms:174, kind:"tool", basis:"tool"},
+  {type:"latency", ms:1010, kind:"turn", basis:"last user transcript -> first agent audio"},
+  {type:"transcript", who:"asha", text:"I can't change bank details on a call; our finance team will verify through your registered contact.", t_ms:27800},
+  {type:"turn_complete"},
+  {type:"call_saved", call_id:12, case_id:7, dashboard_url:"http://localhost:8501"}
+];
+if (DEBUG){
+  const slot = $("#debugBtnSlot");
+  const b = h("button",{class:"secondary small",id:"replayBtn",text:"▶ demo replay"});
+  b.onclick = () => { b.disabled=true; window.__replay(SAMPLE, 350).finally(()=>b.disabled=false); };
+  slot.replaceWith(b);
+  window.__SAMPLE = SAMPLE;
+}
+loadCase();
 </script>
 </body>
 </html>

@@ -1,9 +1,9 @@
-# Bolna Voice Agent — AR Collections ("Asha")
+# Asha — AR Collections voice agent (Gemini Live)
 
 This has three parts:
-1. **Agent prompt** — paste into the agent's prompt box in the Bolna dashboard.
-2. **Variables** — the `{{...}}` the Python code sends; make sure the names match.
-3. **Post-call extraction schema** — the fields Bolna should pull from the conversation and hand back.
+1. **Agent prompt** — the persona and rules. `prompts.py` loads this as the Gemini Live system instruction.
+2. **Variables** — the `{{...}}` values `investigate.build_call_variables` fills in per case.
+3. **Post-call extraction schema** — the fields `extract.py` asks Gemini to pull from the transcript.
 
 ---
 
@@ -24,9 +24,7 @@ filled in. Example (Karnataka):
 (= "Namaskara, this is Asha from {{seller_name}}'s accounts team. May I speak with the person who
 handles payments for {{party_name}}?")
 
-If your Bolna Welcome Message field does NOT support variables, paste a fixed line instead — use
-the Kannada version above for your Karnataka test, or the English one. But `{{greeting}}` is better,
-because it stays correct for every party automatically.
+`{{greeting}}` is built per call (`investigate.build_greeting`), so it stays in the right language for every party automatically.
 
 ---
 
@@ -146,17 +144,9 @@ amount. Our system will record all of this.
 
 ---
 
-## 3. POST-CALL EXTRACTION  (agent -> Extractions tab)
+## 3. POST-CALL EXTRACTION  (`extract.py`, Gemini structured output)
 
-IMPORTANT: these do NOT appear automatically. On the agent, open the **Extractions** tab ->
-**New Category** (name it "AR Collections", pick a model) -> **Create Category**. Then add ONE
-**template per row below**: give it the **name** in the first column, an **extraction prompt**
-(what to pull from the conversation), and an **answer type** (Free Text / Pre-defined / both).
-Until these templates exist, Bolna returns only an auto "Call Summary".
-
-The values come back in `extracted_data` on `GET /executions/{id}`, nested under your category
-name, e.g. `extracted_data["AR Collections"]["tds_amount"]`. `investigate.py --wait` prints the
-whole object. Use EXACTLY these names so the next Python stage can read them.
+`extract.py` sends the call transcript to Gemini with this schema and gets back clean JSON. The field names below are what `pipeline.build_ar_voucher` reads, so keep them exactly.
 
 | Field | Type | What the agent should capture |
 |---|---|---|

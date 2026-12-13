@@ -1,0 +1,25 @@
+# What gcloud must NOT upload to Cloud Build. Keeps secrets out and the context small.
+.git/
+.gitignore
+.venv/
+venv/
+__pycache__/
+*.pyc
+*.pyo
+
+# SECRETS — never upload
+.env
+.env.*
+!.env.example
+
+# local databases (the container seeds its own)
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+# junk
+.DS_Store
+thumbnails*.jpg
+*.log
+nohup.out

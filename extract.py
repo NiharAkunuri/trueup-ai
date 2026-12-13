@@ -1,7 +1,7 @@
 """
 extract.py - turn a finished call transcript into STRUCTURED dispute terms with Gemini.
 
-This replaces Bolna's post-call extraction. Same field names as Bolna_AR_Agent_Prompt.md, so the
+Field names match Asha_AR_Agent_Prompt.md, so the
 next stage (the deterministic voucher builder in tally.py) reads them unchanged.
 
     from extract import extract_ar, extract_gst
@@ -88,8 +88,11 @@ def _client():
             "GOOGLE_CLOUD_PROJECT is not set. Put it in .env after redeeming the GCP credits, "
             "and run `gcloud auth application-default login`."
         )
-    # Reads GOOGLE_GENAI_USE_VERTEXAI / GOOGLE_CLOUD_PROJECT / GOOGLE_CLOUD_LOCATION from env
-    # (config.py mirrors them there).
+    if config.GOOGLE_GENAI_USE_VERTEXAI:
+        # Text models are served from GEMINI_TEXT_LOCATION (default "global"); the Live call
+        # in gemini_live.py keeps using GOOGLE_CLOUD_LOCATION (us-central1).
+        return genai.Client(vertexai=True, project=config.GOOGLE_CLOUD_PROJECT,
+                            location=config.GEMINI_TEXT_LOCATION)
     return genai.Client()
 
 
@@ -98,7 +101,11 @@ def _extract(transcript: str, schema: type[BaseModel]) -> dict:
     client = _client()
     resp = client.models.generate_content(
         model=config.GEMINI_TEXT_MODEL,
-        contents=[_INSTRUCTION, "TRANSCRIPT:\n" + (transcript or "")],
+        contents=[_INSTRUCTION
+                  + f"\n\nToday's date is {config.demo_today().isoformat()}. Resolve relative or year-less "
+                    "dates (e.g. '25 October', 'next Friday') to the NEXT such date on or after today, "
+                    "as YYYY-MM-DD.",
+                  "TRANSCRIPT:\n" + (transcript or "")],
         config=types.GenerateContentConfig(
             response_mime_type="application/json",
             response_schema=schema,

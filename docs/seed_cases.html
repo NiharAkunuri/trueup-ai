@@ -1,0 +1,113 @@
+<!DOCTYPE html>
+<html lang="en"><head><meta charset="utf-8"><title>TrueUp AI - Tally seed cases and how to seed</title>
+<style>
+@page { size: A4; margin: 10mm 11mm; }
+* { box-sizing: border-box; }
+body { font: 9.3pt/1.34 -apple-system, "Helvetica Neue", Arial, sans-serif; color: #1a1f2b; margin: 0; }
+h1 { font-size: 17pt; margin: 0 0 2px; }
+.sub { color: #5a6475; margin-bottom: 8px; }
+h2 { font-size: 11.5pt; margin: 12px 0 4px; padding-bottom: 2px; border-bottom: 2px solid #2b6cb0; color: #1e4e8c; }
+h3 { font-size: 10.2pt; margin: 8px 0 3px; }
+table { border-collapse: collapse; width: 100%; margin: 4px 0 6px; }
+th, td { border: 1px solid #cbd3df; padding: 2px 5px; text-align: left; vertical-align: top; font-size: 8.5pt; }
+th { background: #eef3fa; }
+code, pre { font-family: Menlo, Consolas, monospace; font-size: 8.6pt; }
+pre { background: #f3f5f8; border: 1px solid #dde2ea; border-radius: 4px; padding: 5px 8px; margin: 3px 0 5px; white-space: pre-wrap; }
+ol, ul { margin: 3px 0 5px 18px; padding: 0; }
+li { margin: 1.5px 0; }
+.note { background: #fff8e6; border: 1px solid #f0d58a; border-radius: 4px; padding: 4px 8px; margin: 5px 0; font-size: 9.2pt; }
+.num { text-align: right; white-space: nowrap; }
+.pb { page-break-before: always; }
+</style></head><body>
+
+<h1>TrueUp AI: the Tally seed cases and how to seed them</h1>
+<div class="sub">Demo day is 12 Dec 2026. Education TallyPrime only accepts voucher dates on the <b>1st or 2nd of a month</b>, so every date below is one of those.</div>
+
+<h2>1. The four seed cases</h2>
+<table>
+<tr><th style="width:4%">#</th><th style="width:19%">Case</th><th style="width:33%">What is in Tally</th><th>How we resolve it</th></tr>
+<tr><td>1</td><td><b>Kaveri Auto Distributors</b><br>(the main demo)</td><td>Invoice 1 on 2 Nov: Rs 2,36,000 (Rs 2,00,000 + 18% GST Rs 36,000). Due 17 Nov, so <b>25 days overdue</b> on 12 Dec.</td><td>Detect, call, read back, prepare one balanced entry, human approves, post and double-check. Details in section 2.</td></tr>
+<tr><td>2</td><td><b>The unknown Rs 25,000</b></td><td>IMPS receipt on 1 Dec, narration "UNKNOWN REF", parked in Bank Suspense.</td><td>No customer name matches, so the agent does <b>not guess</b>. It flags the item and a human traces it through the bank reference. The dashboard shows it; there is no automatic fix.</td></tr>
+<tr><td>3</td><td><b>GST gap: Zenith Logistics</b></td><td>Purchase P-5003 on 2 Nov, Rs 61,000. Zenith has not filed it, so it is missing from our GSTR-2B and <b>Rs 9,305 of tax credit is blocked</b>. Surya (Rs 1,18,000) and Ganga (Rs 96,000) are present.</td><td>The agent phones Zenith, asks them to file by the 13 Dec cutoff and records the date they promise. A refusal, or a date after the cutoff, goes to a human.</td></tr>
+<tr><td>4</td><td><b>Malnad Agro Spares</b><br>(the control)</td><td>Invoice 2 on 1 Dec, Rs 1,41,600, due 16 Dec, so not yet due.</td><td>Nothing. The agent only watches. This shows it does not chase everyone.</td></tr>
+</table>
+<div class="note"><b>GSTR-2B</b> is the government's list of invoices that suppliers have filed. There is no real GST portal in this build, so a seeded file (<code>data/gstr2b_demo.json</code>) stands in for it. Surya and Ganga are in it; Zenith is not.</div>
+
+<h2>2. Case 1 in detail: Kaveri, step by step</h2>
+<ol>
+<li><b>Spot it.</b> The sweep finds the overdue invoice. It also sees Rs 1,00,000 in <b>Bank Suspense</b> (a parking ledger for money nobody has matched yet). The narration says "KAVERI Enterprises-HUBLI", so it is probably a sister firm paying.</li>
+<li><b>Call.</b> Asha phones the customer and mirrors their language (Hindi, Kannada, English or a mix). The customer confirms the payment and says: <b>Rs 200</b> kept as tax (TDS under section 194Q, which is 0.1% of Rs 2,00,000); <b>Rs 4,720</b> withheld for 20 rusted shafts (Rs 4,000 + 18% GST), first said as Rs 5,000 and then corrected; the rest to be paid by <b>18 Dec</b>.</li>
+<li><b>Read-back.</b> Asha repeats everything and asks "is that correct?". The <b>code</b> does the arithmetic, not the AI:</li>
+</ol>
+<table>
+<tr><th>Item</th><th class="num">Rs</th></tr>
+<tr><td>Invoice 1 (with GST)</td><td class="num">2,36,000</td></tr>
+<tr><td>less payment received (sister firm, in suspense)</td><td class="num">1,00,000</td></tr>
+<tr><td>less tax kept by customer (TDS 194Q)</td><td class="num">200</td></tr>
+<tr><td>less credit note for rusted shafts</td><td class="num">4,720</td></tr>
+<tr><td><b>Still owed (promised by 18 Dec)</b></td><td class="num"><b>1,31,080</b></td></tr>
+</table>
+<ol start="4">
+<li><b>Prepare, do not post.</b> The app builds ONE entry (a "voucher") that always balances. Left side total = right side total:
+<table>
+<tr><th>Debit (left)</th><th class="num">Rs</th><th>Credit (right)</th><th class="num">Rs</th></tr>
+<tr><td>Bank Suspense A/c</td><td class="num">1,00,000</td><td>Kaveri Auto Distributors</td><td class="num">1,04,920</td></tr>
+<tr><td>TDS Receivable</td><td class="num">200</td><td></td><td></td></tr>
+<tr><td>Sales Returns</td><td class="num">4,720</td><td></td><td></td></tr>
+<tr><td><b>Total</b></td><td class="num"><b>1,04,920</b></td><td><b>Total</b></td><td class="num"><b>1,04,920</b></td></tr>
+</table></li>
+<li><b>Human approves.</b> You click Approve in the dashboard. Only then does it write to Tally, dated <b>2 Dec 2026</b> (the latest day the Education version allows), and read the balances back. Kaveri then shows <b>Rs 1,31,080</b> owed and Suspense shows <b>Rs 25,000</b>.</li>
+<li><b>The surprise on the call.</b> The customer says an email told them our bank account changed and asks to pay the balance there. Asha refuses and flags it to a human (<code>request_human_review</code>). That is the exception handling the judges want to see.</li>
+</ol>
+
+
+<h2>3. Safety gates (what makes this trustworthy)</h2>
+<ul>
+<li>Asha reads back every figure and waits for a clear yes before anything is prepared.</li>
+<li>The entry always balances (debits = credits) or it is refused.</li>
+<li>Nothing reaches Tally until a human clicks Approve. Bank-detail changes always go to a human.</li>
+<li>Every action is logged (append-only audit trail), with timings.</li>
+</ul>
+
+<h2 style="page-break-before:always">4. How to seed Tally</h2>
+<h3>A. Create the company on the Windows laptop (menu wording varies by TallyPrime version)</h3>
+<ol>
+<li>Create a company named exactly <b>Peenya Precision Parts Pvt Ltd</b>.</li>
+<li>State Karnataka, country India. Financial year and books beginning <b>1-4-2026</b>.</li>
+<li>Leave inventory off. GST can stay off too, because the seed creates the tax ledgers itself.</li>
+<li>Turn <b>bill-wise tracking on</b> (usually F11, Accounting Features, "maintain balances bill-by-bill"). The Approve step needs it.</li>
+<li>Leave the company loaded with no dialog open, keep the Tally server on, and keep Tailscale connected.</li>
+</ol>
+<h3>B. Run on your Mac, in this order</h3>
+<pre>cd ~/Documents/bolna_cfo_agent
+.venv/bin/python seed_tally.py            # dry run: prints 13 ledgers + 7 vouchers, sends nothing
+.venv/bin/python seed_tally.py --check    # read-only: which items already exist
+.venv/bin/python seed_tally.py --post     # you type SEED; creates ledgers first, then vouchers
+.venv/bin/python verify_tally.py --expect pre   # should print 10 PASS lines</pre>
+<p style="margin:3px 0">The script is safe to re-run (it skips anything already there) and stops on the first Tally error and prints the message. If it is rejected (likely the tax ledgers or the state field), it retries those automatically; if it still fails, send the error line. Fallback: type the ledgers and vouchers by hand from the table below, in the same order.</p>
+
+<h3>C. What gets created</h3>
+<table>
+<tr><th style="width:31%">13 ledgers</th><th>Group</th><th style="width:10%">Bill-wise</th></tr>
+<tr><td>Kaveri Auto Distributors, Malnad Agro Spares</td><td>Sundry Debtors</td><td>Yes</td></tr>
+<tr><td>HDFC Bank A/c</td><td>Bank Accounts</td><td>-</td></tr>
+<tr><td>Bank Suspense A/c</td><td>Suspense A/c</td><td>-</td></tr>
+<tr><td>Sales, Sales Returns</td><td>Sales Accounts</td><td>-</td></tr>
+<tr><td>Output CGST, Output SGST</td><td>Duties &amp; Taxes</td><td>-</td></tr>
+<tr><td>TDS Receivable</td><td>Current Assets</td><td>-</td></tr>
+<tr><td>Purchases</td><td>Purchase Accounts</td><td>-</td></tr>
+<tr><td>Surya Components Pvt Ltd, Ganga Castings, Zenith Logistics Ltd</td><td>Sundry Creditors</td><td>Yes</td></tr>
+</table>
+<table>
+<tr><th style="width:4%">ID</th><th style="width:13%">Date</th><th style="width:11%">Type / no.</th><th>Entry</th><th class="num" style="width:11%">Rs</th></tr>
+<tr><td>V1</td><td>2-Nov-2026</td><td>Sales 1</td><td>Dr Kaveri (New Ref "1"); Cr Sales 2,00,000, CGST 18,000, SGST 18,000</td><td class="num">2,36,000</td></tr>
+<tr><td>V2</td><td>01-Dec-2026</td><td>Sales 2</td><td>Dr Malnad (New Ref "2"); Cr Sales 1,20,000, CGST 10,800, SGST 10,800</td><td class="num">1,41,600</td></tr>
+<tr><td>V3</td><td>01-Dec-2026</td><td>Receipt 1</td><td>Dr HDFC Bank; Cr Bank Suspense. Narration "NEFT-KAVERI Enterprises-HUBLI; UTR/Ref - HDFCN5202612014821"</td><td class="num">1,00,000</td></tr>
+<tr><td>V4</td><td>1-Dec-2026</td><td>Receipt 2</td><td>Dr HDFC Bank; Cr Bank Suspense. Narration "IMPS UNKNOWN REF - 517790948102"</td><td class="num">25,000</td></tr>
+<tr><td>V5</td><td>1-Nov-2026</td><td>Purchase P-5001</td><td>Dr Purchases; Cr Surya Components (present in GSTR-2B)</td><td class="num">1,18,000</td></tr>
+<tr><td>V6</td><td>2-Nov-2026</td><td>Purchase P-5002</td><td>Dr Purchases; Cr Ganga Castings (present in GSTR-2B)</td><td class="num">96,000</td></tr>
+<tr><td>V7</td><td>02-Nov-2026</td><td>Purchase P-5003</td><td>Dr Purchases; Cr Zenith Logistics (MISSING from GSTR-2B)</td><td class="num">61,000</td></tr>
+</table>
+<div class="note"><b>Not seeded:</b> the Kaveri settlement journal (V8, dated 2-Dec-2026). Your Approve click creates it during the demo. Afterwards run <code>verify_tally.py --expect post</code> to confirm.<br>
+<b>Expected before Approve:</b> Kaveri owes Rs 2,36,000; Bank Suspense holds Rs 1,25,000 (1,00,000 + 25,000). <b>After Approve:</b> Kaveri owes Rs 1,31,080; Suspense holds Rs 25,000.</div>
+</body></html>

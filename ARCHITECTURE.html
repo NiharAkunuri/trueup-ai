@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TrueUp AI — architecture &amp; flow</title>
+<style>
+  :root{
+    --bg:#0b1020; --panel:#121a33; --panel2:#0f1630; --line:#2a3560; --text:#e6eaf7; --muted:#93a0c6;
+    --mac:#8b5cf6; --win:#14b8a6; --goog:#3b82f6; --human:#f59e0b; --ok:#22c55e; --part:#f59e0b; --plan:#64748b;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);font:14px/1.5 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif}
+  .wrap{max-width:1220px;margin:0 auto;padding:20px 20px 40px}
+  h1{margin:0;font-size:22px} .sub{color:var(--muted);margin:2px 0 14px}
+  .controls{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin-bottom:10px}
+  button,select{background:var(--panel);color:var(--text);border:1px solid var(--line);border-radius:8px;padding:7px 12px;font:inherit;cursor:pointer}
+  button:hover{border-color:#4b5a95} button.primary{background:#4f46e5;border-color:#6366f1;font-weight:600}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin-bottom:12px}
+  .chip{padding:5px 10px;border-radius:999px;font-size:12px;color:var(--muted)}
+  .chip b{color:var(--text);margin-right:4px}
+  .chip.on{background:#27306a;border-color:#6366f1;color:#fff}
+  #frame{position:relative;width:100%;overflow:hidden;border:1px solid var(--line);border-radius:14px;background:radial-gradient(1200px 600px at 50% 0%,#141d3d,#0b1020)}
+  #stage{position:absolute;left:0;top:0;width:1180px;height:700px;transform-origin:0 0}
+  svg#edges{position:absolute;left:0;top:0}
+  .edge{stroke:#3a4676;stroke-width:2;fill:none}
+  .edge.dashed{stroke-dasharray:6 6;stroke:#7a5d1d}
+  .edge.active{stroke:#a5b4fc;stroke-width:3}
+  .edge.dashed.active{stroke:#fbbf24;animation:march .8s linear infinite}
+  @keyframes march{to{stroke-dashoffset:-24}}
+  .band{fill:rgba(139,92,246,.05);stroke:rgba(139,92,246,.35);stroke-dasharray:4 6}
+  .bandlabel{fill:#a78bfa;font-size:11px;letter-spacing:.08em}
+  .stg{fill:var(--muted);font-size:12px;font-weight:600;text-anchor:middle}
+  .lbl{fill:#7d8ab5;font-size:10px}
+  .lbl.amber{fill:#d1a24a}
+  .node{position:absolute;background:var(--panel);border:1.5px solid var(--line);border-radius:12px;padding:8px 10px;overflow:hidden;transition:opacity .25s,box-shadow .25s,border-color .25s}
+  .node.mac{border-color:rgba(139,92,246,.55)} .node.win{border-color:rgba(20,184,166,.6)}
+  .node.goog{border-color:rgba(59,130,246,.65)} .node.human{border-color:rgba(245,158,11,.65)}
+  .node.pill{border-radius:999px;padding:6px 8px;text-align:center;background:#0e2a2a;border-color:var(--win)}
+  .n-t{font-weight:700;font-size:12.5px;font-family:ui-monospace,Menlo,monospace;display:flex;align-items:center;gap:6px}
+  .n-s{font-size:10.5px;color:var(--muted);line-height:1.35;margin-top:3px}
+  .dot{width:8px;height:8px;border-radius:50%;display:inline-block;flex:none}
+  .dot.ok{background:var(--ok)} .dot.part{background:var(--part)} .dot.plan{background:var(--plan)}
+  .focus .node:not(.active){opacity:.42}
+  .node.active{opacity:1;box-shadow:0 0 0 2px rgba(165,180,252,.9),0 0 26px rgba(99,102,241,.55)}
+  .node.dash{border-style:dashed}
+  .pk text{font-size:11px;font-weight:600;fill:#fff;paint-order:stroke;stroke:#0b1020;stroke-width:4px;stroke-linejoin:round}
+  .info{display:grid;grid-template-columns:1.1fr .9fr;gap:12px;margin-top:12px}
+  @media(max-width:860px){.info{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;padding:14px 16px}
+  .card h3{margin:0 0 6px;font-size:15px} .card p{margin:6px 0;color:#cdd5f0}
+  pre{margin:0;white-space:pre-wrap;font:12px/1.5 ui-monospace,Menlo,monospace;color:#c7d2fe}
+  .tag{display:inline-block;font-size:11px;padding:1px 8px;border-radius:999px;border:1px solid var(--line);color:var(--muted);margin-right:4px}
+  .legend{display:flex;flex-wrap:wrap;gap:14px;margin:12px 2px;color:var(--muted);font-size:12px}
+  .legend span{display:inline-flex;align-items:center;gap:6px}
+  .sw{width:12px;height:12px;border-radius:3px;border:2px solid}
+  .gaps li{margin:4px 0;color:#cdd5f0} .gaps b{color:#fbbf24}
+  table.v{border-collapse:collapse;margin-top:6px;font:12px ui-monospace,Menlo,monospace}
+  table.v td{padding:2px 10px 2px 0} table.v td.n{text-align:right}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>TrueUp AI — architecture &amp; flow</h1>
+  <div class="sub">Voice-native AR &amp; GST reconciliation on Gemini, now with <b>in-call tool calling</b> · walk-through using the <b>Kaveri Auto Distributors</b> case (₹2,36,000 owed, ₹1,00,000 parked in bank suspense)</div>
+
+  <div class="controls">
+    <button class="primary" id="bPlay">▶ Play all</button>
+    <button id="bPause">⏸ Pause</button>
+    <button id="bPrev">◀ Prev</button>
+    <button id="bNext">Next ▶</button>
+    <button id="bReset">↺ Reset</button>
+    <label style="color:var(--muted)">Speed
+      <select id="sSpeed"><option value="0.6">0.6×</option><option value="1" selected>1×</option><option value="1.6">1.6×</option></select>
+    </label>
+    <span style="color:var(--muted);font-size:12px">Space = play/pause · ←/→ = step</span>
+  </div>
+  <div class="chips" id="chips"></div>
+
+  <div id="frame">
+    <div id="stage">
+      <svg id="edges" width="1180" height="700" viewBox="0 0 1180 700">
+        <defs>
+          <marker id="ah" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+            <path d="M0,0 L10,5 L0,10 z" fill="#6b79b3"/></marker>
+        </defs>
+        <rect class="band" x="28" y="236" width="1124" height="424" rx="18"/>
+        <text class="bandlabel" x="1140" y="254" text-anchor="end">YOUR MAC · TrueUp AI (Python)</text>
+
+        <text class="stg" x="115" y="30">① Read</text>
+        <text class="stg" x="305" y="30">② Detect</text>
+        <text class="stg" x="495" y="30">③ Case &amp; brief</text>
+        <text class="stg" x="685" y="30">④ Live voice call</text>
+        <text class="stg" x="875" y="30">⑤ Tools · read-back · extract</text>
+        <text class="stg" x="1065" y="30">⑥ Approve &amp; write</text>
+
+        <path id="e_tally_down" class="edge" d="M115,180 V260" marker-end="url(#ah)"/>
+        <path id="e_t2s" class="edge" d="M190,320 H230" marker-end="url(#ah)"/>
+        <path id="e_s2c" class="edge" d="M380,320 H420" marker-end="url(#ah)"/>
+        <path id="e_c2v" class="edge" d="M570,320 H610" marker-end="url(#ah)"/>
+        <path id="e_v_gl" class="edge" d="M685,260 V180" marker-end="url(#ah)" marker-start="url(#ah)"/>
+        <path id="e_v_br" class="edge" d="M665,380 V440" marker-end="url(#ah)" marker-start="url(#ah)"/>
+        <path id="e_v2x" class="edge" d="M760,320 H800" marker-end="url(#ah)"/>
+        <path id="e_x_gt" class="edge" d="M875,260 V180" marker-end="url(#ah)" marker-start="url(#ah)"/>
+        <path id="e_live_tools" class="edge" d="M745,380 V440" marker-end="url(#ah)" marker-start="url(#ah)"/>
+        <path id="e_tools_store" class="edge" d="M830,520 V560" marker-end="url(#ah)" marker-start="url(#ah)"/>
+        <path id="e_tools_review" class="edge dashed" d="M940,480 H1015 V380" marker-end="url(#ah)"/>
+        <path id="e_case_store" class="edge" d="M495,380 V560" marker-end="url(#ah)"/>
+        <path id="e_store_dash" class="edge" d="M1065,560 V380" marker-end="url(#ah)" marker-start="url(#ah)"/>
+        <path id="e_dash_human" class="edge" d="M1065,260 V180" marker-end="url(#ah)" marker-start="url(#ah)"/>
+        <path id="e_write" class="edge" d="M1140,320 H1165 V70 H20 V335 H40" marker-end="url(#ah)"/>
+
+        <text class="lbl" x="673" y="414">audio + cards</text>
+        <text class="lbl" x="695" y="224">Live API</text>
+        <text class="lbl" x="885" y="224">post-call JSON</text>
+        <text class="lbl" x="505" y="470">case + call brief</text>
+        <text class="lbl" x="753" y="414">tool call ⇄ result (timed)</text>
+        <text class="lbl" x="838" y="545">action log + approvals</text>
+        <text class="lbl amber" x="945" y="470">request_human_review</text>
+        <text class="lbl" x="1073" y="470">approvals ⇄ decisions</text>
+        <text class="lbl" x="1075" y="224">approve / reject</text>
+        <text class="lbl" x="600" y="62" text-anchor="middle">write path — Approve → pipeline → tally.py → post_import(confirm=True)</text>
+
+        <g id="packets"></g>
+      </svg>
+
+      <!-- top row -->
+      <div class="node win" id="n_tally" style="left:40px;top:100px;width:150px;height:80px">
+        <div class="n-t"><i class="dot ok"></i>TallyPrime</div>
+        <div class="n-s">Windows laptop · HTTP-XML :9000 · throwaway company</div></div>
+      <div class="node goog" id="n_glive" style="left:610px;top:100px;width:150px;height:80px">
+        <div class="n-t"><i class="dot ok"></i>Gemini Live</div>
+        <div class="n-s">native-audio, multilingual · function calling · Vertex AI us-central1</div></div>
+      <div class="node goog" id="n_gtext" style="left:800px;top:100px;width:150px;height:80px">
+        <div class="n-t"><i class="dot ok"></i>Gemini 3.5 Flash</div>
+        <div class="n-s">post-call extraction · Vertex AI “global”</div></div>
+      <div class="node human" id="n_human" style="left:990px;top:100px;width:150px;height:80px">
+        <div class="n-t">Finance approver</div>
+        <div class="n-s">you — the human gate before anything is written</div></div>
+
+      <div class="node pill" id="n_ts" style="left:40px;top:198px;width:150px;height:34px">
+        <div class="n-t" style="justify-content:center;font-size:10px">🔒 Tailscale tunnel</div></div>
+
+      <!-- spine -->
+      <div class="node mac" id="n_tpy" style="left:40px;top:260px;width:150px;height:120px">
+        <div class="n-t"><i class="dot ok"></i>tally.py</div>
+        <div class="n-s">list_ledgers · list_vouchers · voucher_xml (Dr = Cr check) · guarded post_import</div></div>
+      <div class="node mac" id="n_sweep" style="left:230px;top:260px;width:150px;height:120px">
+        <div class="n-t"><i class="dot ok"></i>sweep_report.py</div>
+        <div class="n-s">AR ageing · suspense matching (UTR / name) · GSTR-2B gaps → call / WhatsApp / watch</div></div>
+      <div class="node mac" id="n_case" style="left:420px;top:260px;width:150px;height:120px">
+        <div class="n-t"><i class="dot ok"></i>pipeline + prompts</div>
+        <div class="n-s">open case → call variables → Asha system prompt (AR / GST)</div></div>
+      <div class="node mac" id="n_live" style="left:610px;top:260px;width:150px;height:120px">
+        <div class="n-t"><i class="dot ok"></i>gemini_live.py</div>
+        <div class="n-s">FastAPI · <b>/ws</b> audio bridge ⇄ Gemini Live · routes <b>tool calls</b> · measures latency · <b>/api/extract</b></div></div>
+      <div class="node mac" id="n_ext" style="left:800px;top:260px;width:150px;height:120px">
+        <div class="n-t"><i class="dot ok"></i>extract.py</div>
+        <div class="n-s">post-call cross-check: transcript → 19-field JSON (the live tools now do the main work)</div></div>
+      <div class="node mac" id="n_dash" style="left:990px;top:260px;width:150px;height:120px">
+        <div class="n-t"><i class="dot ok"></i>app.py (Streamlit)</div>
+        <div class="n-s">Cases · Approvals · Calls · Audit. <b>Approve = the only write path</b></div></div>
+
+      <!-- below spine -->
+      <div class="node mac" id="n_browser" style="left:530px;top:440px;width:170px;height:80px">
+        <div class="n-t"><i class="dot ok"></i>call.html</div>
+        <div class="n-s">mic + speaker · transcript · action cards · latency badge · read-back + review cards</div></div>
+      <div class="node mac" id="n_tools" style="left:730px;top:440px;width:210px;height:80px">
+        <div class="n-t"><i class="dot ok"></i>agent_tools.py</div>
+        <div class="n-s">9 tools · <b>propose voucher</b> · <b>request_human_review</b> · every call timed (ms) + logged</div></div>
+      <div class="node mac" id="n_store" style="left:420px;top:560px;width:720px;height:80px">
+        <div class="n-t"><i class="dot ok"></i>cfo_pulse.db (SQLite)</div>
+        <div class="n-s">investigations · calls · <b>agent steps (action log + ms)</b> · approvals (voucher / review) · events (append-only audit trail) ·
+          <span style="color:#94a3b8"><i class="dot plan" style="margin:0 4px 0 2px"></i>memory (recall into future calls still planned)</span></div></div>
+    </div>
+  </div>
+
+  <div class="info">
+    <div class="card" id="cap"></div>
+    <div class="card"><div style="color:var(--muted);font-size:12px;margin-bottom:6px">DATA MOVING IN THIS STEP</div><pre id="data"></pre></div>
+  </div>
+
+  <div class="legend">
+    <span><i class="sw" style="border-color:var(--mac)"></i>Mac (Python)</span>
+    <span><i class="sw" style="border-color:var(--win)"></i>Windows laptop (Tally)</span>
+    <span><i class="sw" style="border-color:var(--goog)"></i>Google Vertex AI</span>
+    <span><i class="sw" style="border-color:var(--human)"></i>Human</span>
+    <span><i class="dot ok"></i>built</span><span><i class="dot part"></i>partly wired</span><span><i class="dot plan"></i>planned</span>
+    <span><svg width="26" height="8"><path d="M0,4 H26" stroke="#7a5d1d" stroke-width="2" stroke-dasharray="6 6"/></svg>exception path (human review)</span>
+  </div>
+
+  <div class="card gaps">
+    <h3>Honest status — what is and isn't connected yet</h3>
+    <ul style="margin:0;padding-left:18px">
+      <li><b>Live call → database (now connected):</b> with <code>LIVE_TOOLS_ENABLED=1</code> the call saves its case, call, every tool step (with latency) and the pending voucher to the database as it happens. The dashboard shows them in Cases / Approvals / Calls. Post-call <code>extract.py</code> is kept as a cross-check.</li>
+      <li><b>Counterparty memory — still planned:</b> the <code>memory</code> table exists and a few facts are saved (e.g. which account name a customer pays from), but recalling a customer’s history into Asha’s next call (e.g. “this customer pays 10 days late”) is not built yet.</li>
+      <li><b>Approve → Tally:</b> needs the suspense / TDS / sales-returns ledgers and Kaveri to exist in the loaded Tally company (<code>seed_tally.py</code> creates them), and a voucher date Educational Tally allows (1st or 2nd of a month; 12 Dec becomes 2 Dec). <code>TALLY_WRITE_MODE=mock</code> makes Approve a rehearsal that never touches Tally.</li>
+      <li><b>Demo vs live data:</b> <code>DATA_SOURCE=auto</code> reads Tally and falls back to built-in demo data, so the call page works without Tally. The GSTR-2B file is a seeded stand-in for the GSTN download.</li>
+      <li><b>Testing:</b> the tool layer is covered by offline tests; a real Gemini Live conversation is a manual check (<code>tests/live_script_test.py</code>).</li>
+    </ul>
+  </div>
+</div>
+
+<script>
+const STEPS = [
+ { title:"1 · Read the books from Tally", chip:"Read Tally",
+   nodes:["n_tally","n_ts","n_tpy"],
+   anims:[{e:"e_tally_down",dir:1,label:"ledgers + vouchers (XML)",dur:1.8}],
+   text:"<p><b>tally.py</b> asks TallyPrime for ledgers and vouchers over the <b>Tailscale</b> tunnel (HTTP-XML on port 9000). This step is read-only.</p><p>It finds that <b>Kaveri Auto Distributors owes ₹2,36,000</b> (sales invoice #1, 2 Nov), and that ₹1,00,000 is sitting in <b>Bank Suspense</b>.</p>",
+   data:"POST http://100.x.y.z:9000   <ENVELOPE> Export Collection\n\nLedger   Kaveri Auto Distributors   ₹2,36,000 receivable\nVoucher  Sales #1  02-Nov-2026\nVoucher  Receipt   01-Dec-2026  ₹1,00,000 → Bank Suspense A/c\n         \"NEFT-KAVERI Enterprises-HUBLI\n          UTR HDFCN5202612014821\"" },
+ { title:"2 · Detect the mismatch", chip:"Detect",
+   nodes:["n_tpy","n_sweep"],
+   anims:[{e:"e_t2s",dir:1,label:"rows",dur:1.2}],
+   text:"<p><b>sweep_report.py</b> ages the invoice (due 17 Nov, so 25 days overdue on 12 Dec) and tries to match the suspense receipt to a debtor by UTR and name. The payer is <i>“Kaveri Enterprises-HUBLI”</i>, not <i>“Kaveri Auto Distributors”</i>, so it can’t be matched automatically. Decision: <b>call</b>.</p><p>The GST playbook does the same for purchases: Zenith Logistics’ invoice P-5003 (₹61,000) is missing from GSTR-2B.</p>",
+   data:"AR   Kaveri Auto Distributors  ₹2,36,000  overdue 25d\n     suspense ₹1,00,000  payer ≠ debtor  → no auto-match\n     action: CALL\n\nGST  P-5003 Zenith Logistics  ₹61,000\n     ITC at risk ₹9,305 · not in GSTR-2B\n     filing cut-off 13-Dec  → action: CALL" },
+ { title:"3 · Open a case and prepare the call brief", chip:"Case & brief",
+   nodes:["n_sweep","n_case","n_store"],
+   anims:[{e:"e_s2c",dir:1,label:"hand-off",dur:1.0},{e:"e_case_store",dir:1,label:"investigation row",dur:1.8,delay:0.9}],
+   text:"<p><b>pipeline.py</b> saves an <i>investigation</i> in the SQLite database. <b>investigate.py</b> builds the call variables (counterparty, amount, starting language from the party’s state), and <b>prompts.py</b> turns them into <b>Asha’s system instruction</b> for the AR or GST playbook.</p>",
+   data:"investigation {\n  playbook: \"ar\",\n  counterparty: \"Kaveri Auto Distributors\",\n  amount_at_risk: 236000,\n  status: \"investigating\"\n}\ncall brief → language, amount, invoice, objective" },
+ { title:"4 · Live multilingual call with Gemini", chip:"Live call",
+   nodes:["n_case","n_live","n_glive","n_browser"],
+   anims:[
+     {e:"e_c2v",dir:1,label:"Asha prompt + tool list",dur:1.0},
+     {e:"e_v_br",dir:1,label:"Asha speaks",dur:1.3,delay:1.0},
+     {e:"e_v_gl",dir:1,label:"audio in",dur:1.3,delay:1.1},
+     {e:"e_v_gl",dir:-1,label:"audio out",dur:1.3,delay:2.4},
+     {e:"e_v_br",dir:-1,label:"you answer",dur:1.3,delay:2.5},
+     {e:"e_v_br",dir:-1,label:"Hindi / Hinglish",dur:1.3,delay:3.9},
+     {e:"e_v_gl",dir:1,label:"audio in",dur:1.3,delay:4.0}],
+   text:"<p>The brief goes to <b>gemini_live.py</b>, which opens a WebSocket to the browser (<b>call.html</b>) and a Live session with <b>Gemini’s native-audio model</b> on Vertex AI. The session is also given Asha’s <b>tool declarations</b> (function calling).</p><p>Audio streams both ways in real time. Asha opens in the right language and can switch between English, Hindi, Hinglish or Kannada mid-call, and you can interrupt her. The page shows the live transcript, and a <b>latency badge</b> (last words you spoke → first audio back).</p>",
+   data:"Asha:    “Namaste, main Peenya Precision Parts se Asha…\n          aapke ₹2,36,000 ke invoice ke baare mein.”\nKaveri:  “₹1 lakh humne sister firm se bheja tha…”\n          (illustrative — spoken live in the demo)\n\nlatency badge: turn = last user transcript → first agent audio" },
+ { title:"5 · In-call tools: look up facts, record terms", chip:"In-call tools",
+   nodes:["n_glive","n_live","n_tools","n_store","n_browser"],
+   anims:[
+     {e:"e_v_gl",dir:-1,label:"tool call: lookup_invoice",dur:1.2},
+     {e:"e_live_tools",dir:1,label:"dispatch",dur:1.1,delay:1.2},
+     {e:"e_tools_store",dir:1,label:"log step + ms",dur:1.2,delay:2.3},
+     {e:"e_live_tools",dir:-1,label:"result + UI card",dur:1.1,delay:2.4},
+     {e:"e_v_gl",dir:1,label:"result → Gemini",dur:1.2,delay:3.5},
+     {e:"e_v_br",dir:1,label:"action card + ms",dur:1.2,delay:3.6}],
+   text:"<p>When Asha needs a fact she <b>calls a tool</b> instead of guessing. <b>gemini_live.py</b> hands the call to <b>agent_tools.py</b>, which runs it against the case and returns a small JSON answer (money is computed in Python with <code>Decimal</code>, never by the model).</p><p>Every call is <b>timed and written to the action log</b> (the agent-steps table), and shows up on the call page as an <b>action card</b> with its milliseconds. The tools: <code>lookup_invoice</code>, <code>check_suspense_payment</code>, <code>record_dispute_terms</code>, <code>schedule_followup</code> (AR), <code>lookup_gstr2b_gap</code>, <code>record_gst_commitment</code> (GST).</p>",
+   data:"Asha → lookup_invoice(\"1\")                ~40 ms\n  ← Kaveri · ₹2,36,000 · 25 days overdue\nAsha → check_suspense_payment(100000, \"Kaveri\")\n  ← UTR HDFCN5202612014821 · high confidence\nKaveri: “TDS ₹200, and ₹5,000 off for rusted shafts”\nAsha → record_dispute_terms(paid 100000,\n         tds 200, other 5000)   → terms v1\n  (ms values illustrative; real ones are logged)" },
+ { title:"6 · Spoken read-back, then propose one voucher", chip:"Read-back",
+   nodes:["n_glive","n_live","n_tools","n_store","n_browser"],
+   anims:[
+     {e:"e_v_gl",dir:-1,label:"record_dispute_terms (4,720)",dur:1.3},
+     {e:"e_live_tools",dir:1,label:"overwrite terms",dur:1.1,delay:1.3},
+     {e:"e_live_tools",dir:-1,label:"readback_text",dur:1.1,delay:2.5},
+     {e:"e_v_gl",dir:1,label:"text → Asha",dur:1.1,delay:3.6},
+     {e:"e_v_br",dir:1,label:"🔊 spoken read-back",dur:1.3,delay:3.7},
+     {e:"e_v_br",dir:-1,label:"customer: “yes”",dur:1.3,delay:5.2},
+     {e:"e_v_gl",dir:-1,label:"propose_settlement_voucher",dur:1.3,delay:6.4},
+     {e:"e_live_tools",dir:1,label:"dispatch",dur:1.0,delay:7.7},
+     {e:"e_tools_store",dir:1,label:"pending approval",dur:1.2,delay:8.6}],
+   text:"<p>The customer <b>corrects</b> the deduction (₹5,000 → ₹4,720). <code>record_dispute_terms</code> is an <b>idempotent overwrite</b>, so the new terms replace the old and the tool returns the exact sentence to say. Asha <b>reads it back aloud</b> and asks “Is that correct?”</p><p>Only after a clear “yes” can she call <code>propose_settlement_voucher</code> (it refuses unless <code>customer_confirmed</code> is true and the terms version is the latest). It queues ONE balanced voucher as <b>PENDING_HUMAN_APPROVAL</b>. <b>Nothing is written to Tally.</b> The call page shows a <b>read-back card</b> with the entry.</p>"
+        + "<table class='v'><tr><td>Dr</td><td>Bank Suspense A/c</td><td class='n'>1,00,000</td></tr><tr><td>Dr</td><td>TDS Receivable (194Q)</td><td class='n'>200</td></tr><tr><td>Dr</td><td>Sales Returns</td><td class='n'>4,720</td></tr><tr><td>Cr</td><td>Kaveri Auto Distributors</td><td class='n'>1,04,920</td></tr></table>",
+   data:"Asha → record_dispute_terms(other 4720)  → terms v2\n  readback_text: “Let me confirm: payment of ₹1,00,000\n   from KAVERI Enterprises-HUBLI against invoice 1;\n   TDS under 194Q ₹200; credit note ₹4,720 for 20\n   rusted shafts… leaving ₹1,31,080, to be paid by\n   18 December 2026. Is that correct?”\nKaveri: “Yes.”\nAsha → propose_settlement_voucher(true, v2)\n  ← PENDING_HUMAN_APPROVAL · Dr 1,04,920 = Cr 1,04,920\n    posted_to_tally: false" },
+ { title:"7 · Exception path: a new bank account goes to a human", chip:"Exception path",
+   nodes:["n_glive","n_live","n_tools","n_dash","n_human","n_browser"],
+   dashed:true,
+   anims:[
+     {e:"e_v_br",dir:-1,label:"“pay to my new account”",dur:1.3},
+     {e:"e_v_gl",dir:-1,label:"request_human_review",dur:1.3,delay:1.3},
+     {e:"e_live_tools",dir:1,label:"dispatch",dur:1.0,delay:2.6},
+     {e:"e_tools_review",dir:1,label:"review row for a human",dur:2.0,delay:3.6},
+     {e:"e_dash_human",dir:1,label:"human verifies",dur:1.2,delay:5.7}],
+   text:"<p>If the caller asks to pay into a <b>new or different bank account</b>, Asha <b>never accepts it</b>. She calls <code>request_human_review</code> (reason <code>bank_account_change</code>). That queues a <b>review item</b> on the dashboard and the call page shows a <b>human-review card</b>.</p><p>Asha tells the caller that the finance team will verify through the <b>registered contact</b> and not to pay to any new account until then. The same path handles amount disputes, unrecognised payments and a supplier who won’t commit to file.</p>",
+   data:"Kaveri: “Please pay into our new HDFC account.”\nAsha → request_human_review(\n   reason_code: \"bank_account_change\", urgency: \"high\")\n  ← review_id (queued for a human)\n  spoken_ack: “I can’t change bank details on a call;\n   our finance team will verify through your registered\n   contact. Please don’t pay to any new account until then.”" },
+ { title:"8 · Call ends: save everything, cross-check", chip:"Save & cross-check",
+   nodes:["n_live","n_tools","n_store","n_ext","n_gtext"],
+   anims:[
+     {e:"e_live_tools",dir:1,label:"finish_call",dur:1.0},
+     {e:"e_tools_store",dir:1,label:"transcript + steps saved",dur:1.4,delay:1.0},
+     {e:"e_v2x",dir:1,label:"transcript",dur:1.0,delay:2.6},
+     {e:"e_x_gt",dir:1,label:"extract",dur:1.2,delay:3.6},
+     {e:"e_x_gt",dir:-1,label:"19-field JSON",dur:1.2,delay:4.8}],
+   text:"<p>When the call ends the server saves the <b>transcript, duration and every tool step</b> against the case (<code>call_saved</code>), so the dashboard’s <b>Calls</b> tab shows the full action log with latencies.</p><p><b>extract.py</b> can still turn the transcript into the 19-field JSON with <b>Gemini 3.5 Flash</b> as a <b>cross-check</b> on what the tools recorded. The tools, not this step, now create the voucher.</p>",
+   data:"call_saved { call_id, case_id, dashboard_url }\n\nactions logged for this call:\n  lookup_invoice · check_suspense_payment\n  record_dispute_terms (v1, v2) · propose_settlement_voucher\n  request_human_review\n\ncross-check JSON:\n  paid_amount: 100000, tds_amount: 200,\n  other_deductions_amount: 4720, amount_promised: 131080" },
+ { title:"9 · Human approval", chip:"Approve",
+   nodes:["n_store","n_dash","n_human"],
+   anims:[
+     {e:"e_store_dash",dir:1,label:"pending approval",dur:1.4},
+     {e:"e_dash_human",dir:1,label:"review",dur:1.2,delay:1.3},
+     {e:"e_dash_human",dir:-1,label:"✔ Approve",dur:1.2,delay:3.0}],
+   text:"<p>The Streamlit dashboard lists pending approvals with the Dr = Cr summary, plus any <b>human-review items</b> from calls. A <b>person reviews and clicks Approve</b> (or Reject). This button is the <b>only code path</b> that can write to Tally.</p>",
+   data:"Approvals (1 voucher · 1 review)\n  Post Journal for Kaveri Auto Distributors  2-Dec-2026\n  Dr ₹1,04,920 = Cr ₹1,04,920  (4 legs)\n  [ Approve ]   [ Reject ]\n  Review: bank_account_change  (needs a human)\n\nstill owed after this: ₹1,31,080\n  (₹2,36,000 − 1,00,000 − 200 − 4,720)" },
+ { title:"10 · Guarded write and read-back", chip:"Write & verify",
+   nodes:["n_dash","n_store","n_tpy","n_ts","n_tally"],
+   anims:[
+     {e:"e_store_dash",dir:-1,label:"decision logged",dur:1.2},
+     {e:"e_write",dir:1,label:"approve → post",dur:3.0,delay:1.1},
+     {e:"e_tally_down",dir:-1,label:"voucher XML",dur:1.6,delay:4.2},
+     {e:"e_tally_down",dir:1,label:"read-back ✓",dur:1.6,delay:5.9}],
+   text:"<p>On Approve, <b>pipeline.approve_and_post</b> calls <b>tally.py</b>, which <b>re-checks Dr = Cr</b>, then posts the voucher XML to TallyPrime over Tailscale with <code>confirm=True</code> (without it, writes are a dry-run). It then <b>reads the entry back</b>, marks the case <b>resolved</b> and appends to the audit trail. In <code>TALLY_WRITE_MODE=mock</code> this step succeeds without touching Tally.</p>",
+   data:"voucher_xml(...)  → Dr == Cr ✔\npost_import(xml, confirm=True)\n  → Tally: Journal TAU-1 created (2-Dec-2026)\nread-back ✔  Kaveri Dr 1,31,080\n             Bank Suspense Cr 25,000\ncase → resolved\naudit trail ← approval + result" }
+];
+
+const $ = id => document.getElementById(id);
+const stage = $("stage"), frame = $("frame"), packets = $("packets");
+const CTAGS = "<span class='tag'>Kaveri case</span>";
+let cur = -1, t = 0, running = false, advance = false, last = null, speed = 1, live = [];
+
+function fit(){ const s = Math.min(1, frame.clientWidth/1180); stage.style.transform = "scale("+s+")"; frame.style.height = (700*s)+"px"; }
+addEventListener("resize", fit); fit();
+
+// chips
+STEPS.forEach((s,i)=>{ const b=document.createElement("button"); b.className="chip"; b.id="chip"+i; b.innerHTML="<b>"+(i+1)+"</b>"+s.chip; b.onclick=()=>{go(i);advance=false;running=true;}; $("chips").appendChild(b); });
+
+function stepDur(i){ return Math.max(...STEPS[i].anims.map(a=>(a.delay||0)+a.dur*(a.repeat||1))) + 1.4; }
+
+function clearPackets(){ packets.innerHTML=""; live=[]; }
+function go(i){
+  cur=i; t=0; clearPackets();
+  document.querySelectorAll(".node").forEach(n=>n.classList.remove("active"));
+  document.querySelectorAll(".edge").forEach(e=>e.classList.remove("active"));
+  document.querySelectorAll(".chip").forEach(c=>c.classList.remove("on"));
+  if(i<0){ stage.classList.remove("focus");
+    $("cap").innerHTML="<h3>Press ▶ Play all</h3><p>Follow one case from Tally to Gemini and back to Tally. Each step highlights the parts involved and animates the data moving between them. You can also click a step above, or use Prev / Next.</p><p>The six columns are the stages: <b>read → detect → case &amp; brief → live voice call → tools, read-back &amp; extract → approve &amp; write</b>. New: during the call Asha uses <b>tools</b> (<b>agent_tools.py</b>), reads the deal back aloud, and sends exceptions such as a new bank account to a <b>human</b>.</p>";
+    $("data").textContent="Kaveri Auto Distributors owes ₹2,36,000.\n₹1,00,000 arrived from a different-name payer\nand is parked in Bank Suspense.\nAsha calls, uses tools to check the facts,\nreads the deal back, and a human approves.";
+    return; }
+  const s=STEPS[i]; stage.classList.add("focus");
+  s.nodes.forEach(id=>$(id).classList.add("active"));
+  s.anims.forEach(a=>$(a.e).classList.add("active"));
+  $("chip"+i).classList.add("on");
+  $("cap").innerHTML="<h3>"+s.title+"</h3>"+s.text;
+  $("data").textContent=s.data;
+  s.anims.forEach(a=>{
+    const path=$(a.e), len=path.getTotalLength();
+    const g=document.createElementNS("http://www.w3.org/2000/svg","g"); g.setAttribute("class","pk"); g.style.display="none";
+    const c=document.createElementNS("http://www.w3.org/2000/svg","circle"); c.setAttribute("r","7"); c.setAttribute("fill", (s.dashed&&a.e==="e_tools_review")?"#fbbf24":"#a5b4fc"); c.setAttribute("stroke","#fff"); c.setAttribute("stroke-width","1.5");
+    const tx=document.createElementNS("http://www.w3.org/2000/svg","text"); tx.setAttribute("x","12"); tx.setAttribute("y","-10"); tx.textContent=a.label;
+    g.appendChild(c); g.appendChild(tx); packets.appendChild(g); live.push({a,path,len,g,tx});
+  });
+}
+
+function render(){
+  if(cur<0) return;
+  live.forEach(o=>{
+    const a=o.a, local=t-(a.delay||0), total=a.dur*(a.repeat||1);
+    if(local<0 || local>total){ o.g.style.display="none"; return; }
+    let p=(local%a.dur)/a.dur; p=p<.5?2*p*p:1-Math.pow(-2*p+2,2)/2;
+    const d=(a.dir===-1?1-p:p)*o.len, pt=o.path.getPointAtLength(d);
+    o.g.setAttribute("transform","translate("+pt.x+","+pt.y+")"); o.g.style.display="";
+    // keep labels on-canvas
+    o.tx.setAttribute("text-anchor", pt.x>1000?"end":"start"); o.tx.setAttribute("x", pt.x>1000?"-12":"12");
+  });
+}
+
+function tick(ts){
+  if(last==null) last=ts; const dt=Math.min(.1,(ts-last)/1000); last=ts;
+  if(running && cur>=0){
+    t+=dt*speed;
+    if(t>=stepDur(cur)){
+      if(advance && cur<STEPS.length-1){ go(cur+1); }
+      else { running=false; advance=false; clearPackets(); STEPS[cur].anims.forEach(()=>{}); live=[]; }
+    }
+  }
+  render(); syncButtons(); requestAnimationFrame(tick);
+}
+function syncButtons(){ $("bPlay").textContent = (advance&&running)?"▶ Playing…":"▶ Play all"; }
+
+$("bPlay").onclick=()=>{ if(cur<0||cur>=STEPS.length-1&&!running) go(0); else if(!live.length) go(cur); advance=true; running=true; };
+$("bPause").onclick=()=>{ running=false; };
+$("bNext").onclick=()=>{ go(Math.min(STEPS.length-1,cur+1)); advance=false; running=true; };
+$("bPrev").onclick=()=>{ go(Math.max(0,cur-1)); advance=false; running=true; };
+$("bReset").onclick=()=>{ running=false; advance=false; go(-1); };
+$("sSpeed").onchange=e=>{ speed=parseFloat(e.target.value); };
+addEventListener("keydown",e=>{
+  if(e.code==="Space"){ e.preventDefault(); if(running) $("bPause").click(); else $("bPlay").click(); }
+  if(e.code==="ArrowRight") $("bNext").click(); if(e.code==="ArrowLeft") $("bPrev").click();
+});
+go(-1); requestAnimationFrame(tick);
+</script>
+</body>
+</html>

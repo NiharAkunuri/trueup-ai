@@ -1,0 +1,203 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TrueUp AI - Team Leader Guide</title>
+<style>
+  @page { size: A4; margin: 9mm 11mm; }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body { font: 10pt/1.36 -apple-system, "Helvetica Neue", Arial, sans-serif; color: #1c2230; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+  header { display: flex; justify-content: space-between; align-items: flex-end; border-bottom: 2px solid #4f46e5; padding-bottom: 3px; margin-bottom: 5px; }
+  header h1 { margin: 0; font-size: 15pt; color: #312e81; }
+  header .meta { font-size: 8.3pt; white-space: nowrap; color: #5b6478; text-align: right; }
+  h2 { font-size: 10.6pt; margin: 6px 0 2px; color: #fff; background: #4f46e5; padding: 1px 7px; border-radius: 3px; }
+  h2 span { font-weight: 400; opacity: .85; font-size: 8.6pt; }
+  p { margin: 2px 0; }
+  ul, ol { margin: 2px 0; padding-left: 15px; }
+  li { margin: 0.5px 0; }
+  code { font: 8.6pt Menlo, Consolas, monospace; background: #eef0f7; padding: 0 2px; border-radius: 2px; }
+  table { border-collapse: collapse; width: 100%; font-size: 8.8pt; line-height: 1.25; }
+  th, td { border: 0.6px solid #c9cfe0; padding: 1px 4px; text-align: left; vertical-align: top; }
+  th { background: #e8eafc; color: #1e1b4b; }
+  td.n, th.n { text-align: right; white-space: nowrap; }
+  td.w { white-space: nowrap; }
+  .grid-tally { display: grid; grid-template-columns: 1.12fr 1fr; gap: 8px; }
+  .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+  .grid-steps { display: grid; grid-template-columns: 1.7fr 1fr; gap: 8px; }
+  .box { border: 1px solid #c9cfe0; border-radius: 4px; padding: 3px 7px; background: #f7f8fd; }
+  .safe { border-color: #16a34a; background: #effaf2; }
+  .safe h3 { color: #15803d; }
+  .warn { border-color: #d97706; background: #fff8eb; }
+  h3 { margin: 0 0 1px; font-size: 9.6pt; color: #312e81; }
+  .cmd { background: #11162b; color: #e6eaf7; font: 8.5pt/1.4 Menlo, Consolas, monospace; padding: 4px 8px; border-radius: 4px; white-space: pre; }
+  .cmd .c { color: #8a96bd; }
+  .total td { font-weight: 700; background: #eef7ee; }
+  .small { font-size: 8.4pt; color: #4b5468; }
+  .page2 { break-before: page; }
+  .ok { color: #15803d; font-weight: 700; }
+  .tbl-title { font-weight: 700; font-size: 9pt; margin: 3px 0 1px; color: #312e81; }
+  dl { margin: 2px 0; display: grid; grid-template-columns: auto 1fr; column-gap: 7px; row-gap: 1px; }
+  dt { font-weight: 700; color: #312e81; white-space: nowrap; }
+  dd { margin: 0; }
+</style>
+</head>
+<body>
+
+<!-- ============================ PAGE 1 ============================ -->
+<header>
+  <h1>TrueUp AI: Team Leader Guide</h1>
+  <div class="meta">Two pages. No accounting knowledge needed.<br>12 Dec 2026 &middot; demo company: Peenya Precision Parts Pvt Ltd</div>
+</header>
+
+<h2>1. What problem are we solving?</h2>
+<p>Think of a shopkeeper who lent goods and then has to chase everyone to get paid back. Small Indian businesses live like this every day. Customers <b>pay late</b>. They pay from a <b>different bank account or a sister company</b>, so the money cannot be matched to the bill. They <b>deduct small amounts</b> (tax, damaged goods) and do not say why. So the accountant spends hours phoning people and fixing the books.</p>
+<p><b>GST has the same problem.</b> If our supplier forgets to report our purchase invoice to the government, we cannot claim back the tax we paid on it. That tax credit is blocked until they file. TrueUp finds these problems, makes the call, and prepares the fix.</p>
+
+<h2>2. How does TrueUp solve it? <span>(six steps)</span></h2>
+<div class="grid-steps">
+  <ol>
+    <li><b>Reads the books.</b> It looks inside Tally (the accounting software). Read only, nothing is changed.</li>
+    <li><b>Spots the mismatch.</b> A bill is overdue, or money arrived that no bill matches.</li>
+    <li><b>Phones the customer</b> in their language. The voice is <b>Asha</b>, powered by Gemini Live (Google's voice AI). She speaks Hindi, Kannada, English and Hinglish.</li>
+    <li><b>Repeats what she understood</b> and asks, "Is that right?" Only a clear "yes" moves on.</li>
+    <li><b>Prepares ONE accounting entry</b> (a "voucher") that always balances. Nothing is saved to Tally yet.</li>
+    <li><b>A human clicks Approve.</b> Only then does the app write to Tally, and then it double-checks that Tally really has the entry.</li>
+  </ol>
+  <div class="box safe">
+    <h3>Safety gates (why you can trust it)</h3>
+    <ul>
+      <li><b>Read-back:</b> Asha repeats the numbers aloud first.</li>
+      <li><b>Human approval:</b> no click, no write.</li>
+      <li><b>Balanced entries:</b> an entry that does not balance is refused.</li>
+      <li><b>Bank-detail changes</b> always go to a human. Asha never accepts a new account.</li>
+      <li><b>Every action is logged</b> and the log cannot be edited.</li>
+    </ul>
+  </div>
+</div>
+
+<h2>3. Words you will hear</h2>
+<div class="grid2">
+  <dl>
+    <dt>Invoice</dt><dd>The bill we send a customer.</dd>
+    <dt>GST</dt><dd>Sales tax (18% here). We collect it from customers and pass it to the government.</dd>
+    <dt>TDS, 194Q</dt><dd>A big buyer keeps a tiny slice (0.1% under section 194Q) and pays it to the tax office for us. We claim it back later.</dd>
+    <dt>Credit note</dt><dd>A paper that lowers what the customer owes us, e.g. for damaged goods.</dd>
+    <dt>Suspense account</dt><dd>A parking spot in the books for money we cannot yet link to a customer.</dd>
+  </dl>
+  <dl>
+    <dt>Voucher</dt><dd>One accounting entry, like one line in the books.</dd>
+    <dt>Debit / Credit</dt><dd>Every entry has two sides that must match: <b>left side total = right side total</b>. We write Dr (left) and Cr (right).</dd>
+    <dt>GSTR-2B, ITC</dt><dd>GSTR-2B is the government's monthly list of purchase invoices our suppliers filed. ITC is the tax credit we get back on purchases, but only if the invoice is on that list.</dd>
+    <dt>Debtor / Creditor</dt><dd>Debtor owes us (a customer). Creditor is owed by us (a supplier).</dd>
+  </dl>
+</div>
+
+<h2>4. The example in numbers <span>(this is the live demo)</span></h2>
+<div class="grid2">
+  <div>
+    <p><b>Case A: late and short payment.</b> Kaveri Auto Distributors owes us <b>Rs 2,36,000</b> (Rs 2,00,000 + 18% GST Rs 36,000). Rs 1,00,000 arrived from <b>"KAVERI Enterprises-HUBLI"</b>, a sister firm. The name did not match, so it sits in <b>Bank Suspense</b>. On the call they say: <b>TDS Rs 200</b> kept (0.1% of 2,00,000, section 194Q); <b>Rs 4,720</b> held back for 20 rusted shafts (Rs 4,000 + 18% GST); the rest will be paid by <b>18 Dec</b>.</p>
+    <table style="margin-top:3px">
+      <tr><td>They owed us</td><td class="n">2,36,000</td></tr>
+      <tr><td>Minus money received</td><td class="n">- 1,00,000</td></tr>
+      <tr><td>Minus TDS kept</td><td class="n">- 200</td></tr>
+      <tr><td>Minus rusted shafts (credit note)</td><td class="n">- 4,720</td></tr>
+      <tr class="total"><td>Still to be paid by 18 Dec</td><td class="n">1,31,080</td></tr>
+    </table>
+  </div>
+  <div>
+    <p class="tbl-title">The entry the app prepares (left total = right total)</p>
+    <table>
+      <tr><th></th><th>Account</th><th class="n">Rupees</th></tr>
+      <tr><td>Dr</td><td>Bank Suspense (money gets a home)</td><td class="n">1,00,000</td></tr>
+      <tr><td>Dr</td><td>TDS Receivable (tax we claim later)</td><td class="n">200</td></tr>
+      <tr><td>Dr</td><td>Sales Returns (the shaft credit)</td><td class="n">4,720</td></tr>
+      <tr class="total"><td>Cr</td><td>Kaveri Auto Distributors (owes us less)</td><td class="n">1,04,920</td></tr>
+    </table>
+    <p class="small">1,00,000 + 200 + 4,720 = 1,04,920 on the left, and 1,04,920 on the right. Balanced.</p>
+    <div class="box warn" style="margin-top:3px"><b>Case B: GST gap.</b> Supplier invoice <b>P-5003, Zenith Logistics, Rs 61,000</b> is missing from their GSTR-2B. So <b>Rs 9,305</b> of tax credit is blocked until they file (cut-off 13 Dec). Asha asks them to file.</div>
+  </div>
+</div>
+
+<!-- ============================ PAGE 2 ============================ -->
+<div class="page2"></div>
+
+<h2>5. What to put in Tally <span>(you use the Education version)</span></h2>
+<p class="small" style="margin:1px 0 2px"><b>Education rule:</b> Tally Education only accepts entry dates of the <b>1st or 2nd</b> of a month. Every date below follows that rule. Because today is 12 Dec, the app dates its own entry <b>2-Dec-2026</b>.</p>
+<ol style="margin-top:1px">
+  <li><b>Create a NEW throwaway company</b> named exactly <code>Peenya Precision Parts Pvt Ltd</code>. Financial year starts <b>1-Apr-2026</b>, state <b>Karnataka</b>, keep <b>bill-wise ON</b> (menu words vary by TallyPrime version). Keep it open. Also check <code>.env</code>: <code>SELLER_COMPANY</code> must match this name exactly.</li>
+  <li><b>Easiest path, let the script do it.</b> In a terminal, from the project folder:</li>
+</ol>
+<div class="cmd"><span class="c"># 1) dry run: only shows what it would create, writes nothing</span>
+.venv/bin/python seed_tally.py
+<span class="c"># 2) really create the 13 ledgers and 7 entries (type SEED when asked; safe to re-run)</span>
+.venv/bin/python seed_tally.py --post
+<span class="c"># 3) check the result: expect the "before Approve" numbers</span>
+.venv/bin/python verify_tally.py --expect pre</div>
+<div class="grid-tally" style="margin-top:3px">
+  <div>
+    <p class="tbl-title">13 ledgers (an account name, like a folder for one party)</p>
+    <table>
+      <tr><th>Name</th><th>Group</th><th>Why</th></tr>
+      <tr><td>Kaveri Auto Distributors</td><td class="w">Sundry Debtors</td><td>Customer in Case A</td></tr>
+      <tr><td>Malnad Agro Spares</td><td class="w">Sundry Debtors</td><td>Not yet due: agent only watches</td></tr>
+      <tr><td>HDFC Bank A/c</td><td class="w">Bank Accounts</td><td>Where money lands</td></tr>
+      <tr><td>Bank Suspense A/c</td><td class="w">Suspense A/c</td><td>Parking for unmatched money</td></tr>
+      <tr><td>Sales</td><td class="w">Sales Accounts</td><td>Sales income</td></tr>
+      <tr><td>Output CGST, Output SGST</td><td class="w">Duties &amp; Taxes</td><td>The 9% + 9% GST on sales</td></tr>
+      <tr><td>TDS Receivable</td><td class="w">Current Assets</td><td>The Rs 200 tax kept</td></tr>
+      <tr><td>Sales Returns</td><td class="w">Sales Accounts</td><td>The Rs 4,720 credit</td></tr>
+      <tr><td>Purchases</td><td class="w">Purchase Accounts</td><td>Buying (GST case)</td></tr>
+      <tr><td>Surya Components Pvt Ltd<br>Ganga Castings<br>Zenith Logistics Ltd</td><td class="w">Sundry Creditors</td><td>Suppliers; Zenith is the one missing from GSTR-2B</td></tr>
+    </table>
+  </div>
+  <div>
+    <p class="tbl-title">7 starting entries (V1 to V7)</p>
+    <table>
+      <tr><th>#</th><th>Date</th><th>Type, party</th><th class="n">Rs</th></tr>
+      <tr><td>V1</td><td class="w">2-Nov</td><td>Sales no.1, Kaveri (the 2,36,000 bill)</td><td class="n">2,36,000</td></tr>
+      <tr><td>V2</td><td class="w">1-Dec</td><td>Sales no.2, Malnad (due 16 Dec)</td><td class="n">1,41,600</td></tr>
+      <tr><td>V3</td><td class="w">1-Dec</td><td>Receipt, HDFC in / Suspense out: NEFT "KAVERI Enterprises-HUBLI"</td><td class="n">1,00,000</td></tr>
+      <tr><td>V4</td><td class="w">1-Dec</td><td>Receipt, HDFC in / Suspense out: IMPS, nobody knows who</td><td class="n">25,000</td></tr>
+      <tr><td>V5</td><td class="w">1-Nov</td><td>Purchase P-5001, Surya</td><td class="n">1,18,000</td></tr>
+      <tr><td>V6</td><td class="w">2-Nov</td><td>Purchase P-5002, Ganga</td><td class="n">96,000</td></tr>
+      <tr><td>V7</td><td class="w">2-Nov</td><td>Purchase P-5003, Zenith (missing from GSTR-2B)</td><td class="n">61,000</td></tr>
+    </table>
+    <p class="small"><b>V8 is not yours to make.</b> It is the settlement entry (Journal TAU-1, 2-Dec-2026). The app creates it when you click <b>Approve</b>. After that, Kaveri should show Dr 1,31,080 and Suspense Cr 25,000 (before: Kaveri Dr 2,36,000, Suspense Cr 1,25,000).</p>
+    <p class="small"><b>Manual fallback:</b> if the script fails, type these ledgers and entries into Tally by hand, in the same order (ledgers first, then V1 to V7). Add the invoice number as the bill reference.</p>
+  </div>
+</div>
+
+<h2>6. How to run the demo</h2>
+<div class="grid2">
+  <div>
+    <div class="cmd"><span class="c"># Terminal 1: the voice call server</span>
+.venv/bin/uvicorn gemini_live:app --port 8000
+<span class="c"># Terminal 2: the dashboard</span>
+.venv/bin/streamlit run app.py</div>
+    <p style="margin-top:3px">Open <b>localhost:8000</b> (the call page) and <b>localhost:8501</b> (the dashboard). <b>Use headphones</b> so Asha does not hear herself. Keep Tally open on the throwaway company.</p>
+    <div class="box" style="margin-top:3px">
+      <h3>What the judges should notice</h3>
+      <ul>
+        <li><b>Tool actions</b> appearing live as Asha works.</li>
+        <li><b>Latency badge</b>: how fast she answers.</li>
+        <li><b>Read-back card</b>: the entry she repeats, with Dr = Cr.</li>
+        <li><b>Human-review card</b>: the new-bank-account request is stopped.</li>
+      </ul>
+    </div>
+  </div>
+  <div>
+    <p class="tbl-title">The 3-minute script (you play the customer)</p>
+    <ol>
+      <li><b>Greet.</b> Asha opens and asks about the Rs 2,36,000 bill.</li>
+      <li><b>Switch language</b> to Hindi or English. She follows you.</li>
+      <li><b>Interrupt Asha</b> mid-sentence. She stops and listens.</li>
+      <li>Say the deduction is <b>Rs 5,000</b>, then correct it to <b>Rs 4,720</b>. She uses the corrected number.</li>
+      <li>Ask to pay into a <b>NEW bank account</b>. She refuses and flags a human.</li>
+      <li>Asha <b>reads back</b> the deal; say <b>"yes"</b>. Then open the dashboard, go to <b>Approvals</b>, click <b>Approve</b>, and <b>check Tally</b>.</li>
+    </ol>
+  </div>
+</div>
+
+</body>
+</html>

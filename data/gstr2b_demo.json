@@ -1,0 +1,10 @@
+{"source":"SEEDED DEMO - stands in for the GSTN GSTR-2B download","return_period":"2026-11",
+ "as_of":"2026-12-12","filing_cutoff":"2026-12-13",
+ "filing_cutoffs":{"monthly":"2026-12-11","quarterly":"2026-12-13"},
+ "cutoff_note":"A MONTHLY filer must file GSTR-1 by 11-Dec-2026, a QUARTERLY (QRMP) filer by 13-Dec-2026 (IFF), to appear in our Nov-2026 GSTR-2B (generated 14-Dec), before our GSTR-3B on 20-Dec-2026. Which one a supplier is, is learned on the call.",
+ "purchases_in_books":[
+  {"supplier":"Surya Components Pvt Ltd","gstin":"29AAACS0001A1Z5","invoice_no":"P-5001","date":"2026-11-01","value":118000,"itc":18000.00},
+  {"supplier":"Ganga Castings","gstin":"29AAACG0002B1Z6","invoice_no":"P-5002","date":"2026-11-02","value":96000,"itc":14644.07},
+  {"supplier":"Zenith Logistics Ltd","gstin":"29AAACZ0003C1Z7","invoice_no":"P-5003","date":"2026-11-02","value":61000,"itc":9305.08}],
+ "gstr2b_present":[{"gstin":"29AAACS0001A1Z5","invoice_no":"P-5001","value":118000},
+                   {"gstin":"29AAACG0002B1Z6","invoice_no":"P-5002","value":96000}]}

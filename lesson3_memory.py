@@ -23,7 +23,7 @@ def main():
     memory.log_event(db, case, "hypothesis", {"text": "100000 in suspense is probably a part-payment of INV-1042; payer differs", "confidence": 0.6})
     memory.upsert_case(db, case, "ar_collections", party, status="call_pending")
 
-    # 3. The Bolna call finishes (Lesson 2) -> store what was learned
+    # 3. The voice call finishes (gemini_live.py) -> store what was learned
     memory.log_event(db, case, "call_done", {"execution_id": "demo-123", "summary": "accountant confirmed sister-firm NEFT; 20 shafts rusted; TDS deducted"})
     memory.upsert_case(db, case, "ar_collections", party, status="awaiting_approval",
                        facts={"rejected_goods": 4720, "tds": 200, "paid_by": "sister firm", "promise_date": "2026-11-05"})

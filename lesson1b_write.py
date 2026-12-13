@@ -74,7 +74,7 @@ def main():
         print(xml)
     if not show(f"Journal {vno} on {a.date}", t.post_import(xml, confirm=a.post)):
         print("\nStopped. Common causes: the date is outside the company's financial year or books-beginning date,")
-        print("or (after the trial ends) educational mode, which only accepts the 1st, 2nd and last day of a month.")
+        print("or (after the trial ends) educational mode, which only accepts the 1st and 2nd of a month.")
         return
 
     if not a.post:

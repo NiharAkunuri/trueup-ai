@@ -21,7 +21,7 @@ the reference out of it.
 
 RUN
     python sweep_report.py              # read your real/mock Tally (uses config.py / .env)
-    python sweep_report.py --demo       # sample rows, so you can see the whole report offline
+    python sweep_report.py --demo       # the seeded demo scenario (as of 2026-12-12), offline; so you can see the whole report offline
     python sweep_report.py --suspense-ledger "Bank Suspense A/c"   --credit-days 15
 """
 from __future__ import annotations
@@ -31,6 +31,9 @@ import json
 import re
 from dataclasses import dataclass, asdict
 from datetime import date, timedelta
+from pathlib import Path
+
+import demo_scenario as ds   # single source of truth for the demo numbers/dates (no dependence on today's date)
 
 DEBTORS_GROUP = "Sundry Debtors"
 SUSPENSE_LEDGER = "Bank Suspense A/c"
@@ -122,20 +125,30 @@ def suspense_leg(voucher: dict, suspense_ledger: str):
     return None
 
 
+SEED_TAG_RE = re.compile(r"\s*\[TRUEUP-SEED:V\d+\]\s*$")
+
+
 def read_bank_suspense(vouchers: list[dict], suspense_ledger: str = SUSPENSE_LEDGER) -> list[dict]:
     """
     Receipts with a leg in the Bank Suspense ledger = money banked but not yet linked.
     The amount comes from that leg; the narration (with the UTR) is read off the voucher.
+
+    Money that has since been CLEARED out of suspense (a Journal/other voucher that DEBITS the suspense
+    ledger, e.g. the settlement journal after the human approves) is netted off the receipts it cleared:
+    first a receipt with exactly that amount, else the oldest receipts first. So after the approve the
+    1,00,000 receipt drops out and only the genuinely unmatched money is left.
     """
-    out = []
+    out, cleared = [], []
     for v in vouchers:
         vtype = g(v, "VOUCHERTYPENAME", "VCHTYPE")
-        if vtype and vtype.lower() != "receipt":
-            continue
         leg = suspense_leg(v, suspense_ledger)
         if leg is None:
             continue
-        narration = g(v, "NARRATION")
+        if vtype and vtype.lower() != "receipt":
+            if num(leg["amount"]) < 0:                      # a debit to suspense = money moved OUT of it
+                cleared.append(abs(num(leg["amount"])))
+            continue
+        narration = SEED_TAG_RE.sub("", g(v, "NARRATION"))   # drop the seeding tag; the bank text is what matters
         out.append({
             "date": g(v, "DATE"),
             "amount": abs(num(leg["amount"])),          # the suspense leg's amount
@@ -144,6 +157,19 @@ def read_bank_suspense(vouchers: list[dict], suspense_ledger: str = SUSPENSE_LED
             "tally_vch_no": g(v, "VOUCHERNUMBER"),
         })
     out.sort(key=lambda r: str(r["date"]))
+    for amt in cleared:
+        exact = next((r for r in out if abs(r["amount"] - amt) <= 1), None)
+        if exact:
+            out.remove(exact)
+            continue
+        for r in list(out):                                   # otherwise eat the oldest receipts first
+            take = min(r["amount"], amt)
+            r["amount"] -= take
+            amt -= take
+            if r["amount"] <= 0.5:
+                out.remove(r)
+            if amt <= 0.5:
+                break
     return out
 
 
@@ -191,15 +217,24 @@ def name_tokens(text: str) -> set[str]:
             if len(w) >= 4 and w not in STOPWORDS and not w.isdigit()}
 
 
-def score_suspense(party: str, outstanding: float, susp: dict) -> dict:
+def alias_hit(party: str, alias: str, narration: str) -> bool:
+    """Does a LEARNED payer alias (e.g. the sister firm 'Kaveri Hubli') appear in this bank narration?
+    We look for the alias's distinctive words (those not already in the party's own name): 'hubli'."""
+    want = name_tokens(alias) - name_tokens(party) or name_tokens(alias)
+    return bool(want) and want <= name_tokens(narration)
+
+
+def score_suspense(party: str, outstanding: float, susp: dict, aliases: list[dict] | None = None) -> dict:
     """
-    How likely does this suspense receipt belong to this party? Two transparent signals:
-      NAME   - a distinctive word from the party name appears in the bank narration.
-      AMOUNT - the receipt is <= what the party still owes (a plausible full/part payment).
+    How likely does this suspense receipt belong to this party? Transparent signals:
+      NAME    - a distinctive word from the party name appears in the bank narration.
+      LEARNED - the narration mentions a payer alias we LEARNED on an earlier call (sister firm etc.).
+      AMOUNT  - the receipt is <= what the party still owes (a plausible full/part payment).
     Every point is explained in `why`, so a human can sanity-check the match.
     """
     shared = name_tokens(party) & name_tokens(susp["narration"])
-    name_score = 60 if shared else 0
+    learned = next((a for a in (aliases or []) if alias_hit(party, a["alias"], susp["narration"])), None)
+    name_score = 60 if (shared or learned) else 0
 
     amt, out = susp["amount"], outstanding
     if amt <= out + 1:
@@ -210,11 +245,16 @@ def score_suspense(party: str, outstanding: float, susp: dict) -> dict:
 
     score = min(100, name_score + amount_score)
     confidence = "high" if score >= 70 else "medium" if score >= 40 else "low"
-    why = (f"name match on {sorted(shared)}" if shared else "no name overlap") + f"; {amount_why}"
-    return {"party": party, "score": score, "confidence": confidence, "why": why}
+    if learned:
+        why = f"LEARNED: this party pays via '{learned['alias']}'" + (f"; name match on {sorted(shared)}" if shared else "")
+    else:
+        why = (f"name match on {sorted(shared)}" if shared else "no name overlap")
+    why += f"; {amount_why}"
+    return {"party": party, "score": score, "confidence": confidence, "why": why,
+            "learning_id": learned.get("id") if learned else None}
 
 
-def match_suspense(dues: list[dict], suspense: list[dict]):
+def match_suspense(dues: list[dict], suspense: list[dict], aliases: dict[str, list[dict]] | None = None):
     """
     For every suspense receipt, pick its best-scoring party. A 'high'/'medium' score ATTACHES it
     to that party; anything weaker is an ORPHAN (money we can't place).
@@ -226,13 +266,14 @@ def match_suspense(dues: list[dict], suspense: list[dict]):
     for susp in suspense:
         best = None
         for d in dues:
-            s = score_suspense(d["party"], d["outstanding"], susp)
+            s = score_suspense(d["party"], d["outstanding"], susp, (aliases or {}).get(d["party"]))
             if best is None or s["score"] > best["score"]:
                 best = s
         susp["_party"] = best["party"] if best else ""
         susp["_confidence"] = best["confidence"] if best else "low"
         susp["_score"] = best["score"] if best else 0
         susp["_why"] = best["why"] if best else "no parties to match against"
+        susp["_learning_id"] = best.get("learning_id") if best else None
 
         if best and best["confidence"] in ("high", "medium"):
             if best["party"] not in attach or susp["amount"] > attach[best["party"]]["amount"]:
@@ -325,6 +366,18 @@ def analyse(dues, attach, orphans, inv_dates, as_of: date, call_after_days: int 
 CREDITORS_GROUP = "Sundry Creditors"
 
 
+def _supplier_invoice_no(v: dict) -> str:
+    """The SUPPLIER's invoice number (what appears in GSTR-2B), not Tally's own voucher number.
+    Tally auto-numbers purchase vouchers 1, 2, 3...; the supplier's bill number lives in the Reference
+    field, or (our seeded data) in the narration as "Purchase invoice <no> from <supplier>"."""
+    import re
+    ref = g(v, "REFERENCE").strip()
+    if ref:
+        return ref
+    m = re.search(r"\binvoice\s+([A-Za-z0-9][A-Za-z0-9/_-]*)\s+from\b", g(v, "NARRATION"), re.I)
+    return m.group(1) if m else g(v, "VOUCHERNUMBER")
+
+
 def read_purchase_invoices(vouchers: list[dict]) -> list[dict]:
     """Purchase vouchers -> {supplier, invoice_no, date, amount}. Amount from the supplier leg."""
     out = []
@@ -335,7 +388,7 @@ def read_purchase_invoices(vouchers: list[dict]) -> list[dict]:
         leg = next((e for e in v.get("entries", [])
                     if e["ledger"].strip().lower() == supplier.strip().lower()), None)
         amount = abs(num(leg["amount"])) if leg else 0.0
-        out.append({"supplier": supplier, "invoice_no": g(v, "VOUCHERNUMBER"),
+        out.append({"supplier": supplier, "invoice_no": _supplier_invoice_no(v),
                     "date": g(v, "DATE"), "amount": amount})
     return out
 
@@ -370,20 +423,37 @@ def gst_call_objective(invoice_no: str, amount_due: str) -> str:
             f"if they will not commit, note that so we can hold the matching payout.")
 
 
+def _gstr2b_path() -> Path:
+    try:
+        import config
+        f = config.GSTR2B_FILE
+    except Exception:
+        f = "data/gstr2b_demo.json"
+    p = Path(f)
+    return p if p.is_absolute() else Path(__file__).resolve().parent / p
+
+
+def load_gstr2b(path: str | Path | None = None) -> dict:
+    """The (seeded) GSTR-2B file: stands in for the GSTN download."""
+    with open(path or _gstr2b_path(), encoding="utf-8") as fh:
+        return json.load(fh)
+
+
 def demo_gst_data():
-    """Purchase vouchers + a GSTR-2B 'present' set where ONE invoice is missing (the gap)."""
-    purchases_src = [
-        ("20261102", "P-5001", "Surya Components Pvt Ltd", "-118000.00"),
-        ("20261104", "P-5002", "Ganga Castings", "-96000.00"),
-        ("20261106", "P-5003", "Zenith Logistics Ltd", "-61000.00"),   # <- missing from 2B
-    ]
-    vouchers = [{"DATE": d, "VOUCHERTYPENAME": "Purchase", "VOUCHERNUMBER": no,
-                 "PARTYLEDGERNAME": p, "NARRATION": f"Purchase from {p.split()[0]}",
-                 "entries": [{"ledger": p, "amount": a}]}
-                for d, no, p, a in purchases_src]
-    gstr2b_present = {"P-5001", "P-5002"}          # Zenith's P-5003 has NOT been filed
-    filing_cutoff = date(2026, 12, 11)
-    return vouchers, gstr2b_present, filing_cutoff
+    """
+    Purchase vouchers + the set of invoice numbers present in GSTR-2B + the filing cutoff.
+    Matches the seeded Tally purchases (demo_scenario.PURCHASES); P-5003 (Zenith, 61,000) is missing
+    from GSTR-2B, so it is the ITC gap. Cutoff comes from data/gstr2b_demo.json (2026-12-13).
+    """
+    vouchers = [{"DATE": p["date"].replace("-", ""), "VOUCHERTYPENAME": "Purchase", "VOUCHERNUMBER": p["vch_no"],
+                 "PARTYLEDGERNAME": p["party"], "NARRATION": f"Purchase from {p['party'].split()[0]}",
+                 "entries": [{"ledger": "Purchases", "amount": f"-{p['amount']}.00"},
+                             {"ledger": p["party"], "amount": f"{p['amount']}.00"}]}
+                for p in ds.PURCHASES]
+    data = load_gstr2b()
+    present = {x["invoice_no"] for x in data["gstr2b_present"]}
+    cutoff = date.fromisoformat(data["filing_cutoff"])
+    return vouchers, present, cutoff
 
 
 # ---------------------------------------------------------------------------
@@ -454,51 +524,75 @@ def get_tally_data(d_from: str, d_to: str):
 
 
 def demo_data():
-    """Sample rows shaped like a real read (UTR inside the narration) - for --demo."""
-    ledgers = [
-        {"PARENT": "Sundry Debtors", "@NAME": "Kaveri Auto Distributors", "CLOSINGBALANCE": "-236000.00"},
-        {"PARENT": "Sundry Debtors", "@NAME": "Deccan Motors Pvt Ltd", "CLOSINGBALANCE": "-231000.00"},
-        {"PARENT": "Sundry Debtors", "@NAME": "Malnad Agro Spares", "CLOSINGBALANCE": "-141600.00"},
-        {"PARENT": "Sundry Debtors", "@NAME": "Nandi Industrial Works", "CLOSINGBALANCE": "-354000.00"},
-        {"PARENT": "Sundry Debtors", "@NAME": "Bharath Hydraulics", "CLOSINGBALANCE": "0.00"},
-        {"PARENT": "Bank Accounts", "@NAME": "HDFC Bank A/c", "CLOSINGBALANCE": "-125000.00"},
-        {"PARENT": "Suspense A/c", "@NAME": "Bank Suspense A/c", "CLOSINGBALANCE": "125000.00"},
+    """
+    The seeded demo books exactly as they stand BEFORE the dashboard Approve (see seed_tally.py):
+    Kaveri Dr 2,36,000 (inv 1, 25d overdue), Malnad Dr 1,41,600 (inv 2, not yet due), and
+    1,25,000 parked in Bank Suspense (1,00,000 NEFT from a sister firm + 25,000 unknown IMPS).
+    Shaped like a real read (UTR inside the narration, money on the ledger legs).
+    """
+    def dr(x): return f"-{x}.00"      # Tally shows debits as negative
+    def cr(x): return f"{x}.00"
+
+    inv, wd = ds.INVOICE, ds.WATCH_DEBTOR
+    purchases = sum(p["amount"] for p in ds.PURCHASES)
+    sales_total = inv["taxable"] + wd["taxable"]
+    cgst_total, sgst_total = inv["cgst"] + wd["cgst"], inv["sgst"] + wd["sgst"]
+    suspense_total = ds.NEFT["amount"] + ds.IMPS["amount"]
+    closing = {                       # name -> (parent, signed closing balance string)
+        ds.CUSTOMER: ("Sundry Debtors", dr(inv["total"])),
+        wd["party"]: ("Sundry Debtors", dr(wd["total"])),
+        "HDFC Bank A/c": ("Bank Accounts", dr(suspense_total)),
+        "Bank Suspense A/c": ("Suspense A/c", cr(suspense_total)),
+        "Sales": ("Sales Accounts", cr(sales_total)),
+        "Output CGST": ("Duties & Taxes", cr(cgst_total)),
+        "Output SGST": ("Duties & Taxes", cr(sgst_total)),
+        "TDS Receivable": ("Current Assets", "0.00"),
+        "Sales Returns": ("Sales Accounts", "0.00"),
+        "Purchases": ("Purchase Accounts", dr(purchases)),
+    }
+    for p in ds.PURCHASES:
+        closing[p["party"]] = ("Sundry Creditors", cr(p["amount"]))
+    ledgers = [{"PARENT": parent, "@NAME": name, "CLOSINGBALANCE": bal} for name, (parent, bal) in closing.items()]
+
+    d8 = lambda iso: iso.replace("-", "")
+    vouchers = [
+        {"DATE": d8(inv["date"]), "VOUCHERTYPENAME": "Sales", "VOUCHERNUMBER": inv["no"], "PARTYLEDGERNAME": ds.CUSTOMER,
+         "NARRATION": f"Sale to {ds.CUSTOMER.split()[0]}", "entries": [{"ledger": ds.CUSTOMER, "amount": dr(inv["total"])}]},
+        {"DATE": d8(wd["date"]), "VOUCHERTYPENAME": "Sales", "VOUCHERNUMBER": wd["no"], "PARTYLEDGERNAME": wd["party"],
+         "NARRATION": f"Sale to {wd['party'].split()[0]}", "entries": [{"ledger": wd["party"], "amount": dr(wd["total"])}]},
     ]
-    # Sales vouchers: party is the debtor; the amount sits on the ledger legs ('entries').
-    sales = [
-        ("20261001", "1", "Kaveri Auto Distributors", "-236000.00"),
-        ("20260925", "2", "Deccan Motors Pvt Ltd", "-531000.00"),
-        ("20261005", "3", "Malnad Agro Spares", "-141600.00"),
-        ("20261012", "4", "Nandi Industrial Works", "-354000.00"),
-        ("20260918", "5", "Bharath Hydraulics", "-177000.00"),
-    ]
-    vouchers = [{"DATE": d, "VOUCHERTYPENAME": "Sales", "VOUCHERNUMBER": no, "PARTYLEDGERNAME": p,
-                 "NARRATION": f"Sale to {p.split()[0]}", "entries": [{"ledger": p, "amount": a}]}
-                for d, no, p, a in sales]
     # Receipts into Suspense: party is the BANK; the suspense leg carries the amount; UTR in narration.
-    vouchers += [
-        {"DATE": "20261018", "VOUCHERTYPENAME": "Receipt", "VOUCHERNUMBER": "1",
-         "PARTYLEDGERNAME": "HDFC Bank A/c",
-         "NARRATION": "NEFT-KAVERI Enterprises-HUBLI; UTR/Ref - HDFCN5202610184821",
-         "entries": [{"ledger": "HDFC Bank A/c", "amount": "-100000.00"},
-                     {"ledger": "Bank Suspense A/c", "amount": "100000.00"}]},
-        {"DATE": "20261022", "VOUCHERTYPENAME": "Receipt", "VOUCHERNUMBER": "2",
-         "PARTYLEDGERNAME": "HDFC Bank A/c",
-         "NARRATION": "IMPS UNKNOWN REF - 517790948102",
-         "entries": [{"ledger": "HDFC Bank A/c", "amount": "-25000.00"},
-                     {"ledger": "Bank Suspense A/c", "amount": "25000.00"}]},
-    ]
+    for r in (ds.NEFT, ds.IMPS):
+        vouchers.append({
+            "DATE": d8(r["date"]), "VOUCHERTYPENAME": "Receipt", "VOUCHERNUMBER": r["vch_no"],
+            "PARTYLEDGERNAME": "HDFC Bank A/c", "NARRATION": r["narration"],
+            "entries": [{"ledger": "HDFC Bank A/c", "amount": dr(r["amount"])},
+                        {"ledger": "Bank Suspense A/c", "amount": cr(r["amount"])}]})
     return ledgers, vouchers
+
+
+def gst_section(vouchers, present, cutoff: date, as_of: date) -> str:
+    """Plain-text GST/ITC block: purchases missing from GSTR-2B and the call it triggers."""
+    purchases = read_purchase_invoices(vouchers)
+    gaps = find_itc_gaps(purchases, present)
+    acts = analyse_gst(gaps, as_of=as_of, filing_cutoff=cutoff)
+    L = [f"  GST / GSTR-2B - ITC at risk        (filing cutoff {cutoff.isoformat()}, {(cutoff - as_of).days}d away)",
+         f"     purchases in books: {len(purchases)}   present in GSTR-2B: {len(purchases) - len(gaps)}   MISSING: {len(gaps)}"]
+    for a in acts:
+        L.append(f"     [{a.tag.upper():<8}] {a.counterparty:<28} Rs {inr(a.amount_at_risk):>10}  {a.invoice['invoice_no']}")
+        L.append(f"                {a.reason}")
+    return "\n".join(L)
 
 
 def main():
     ap = argparse.ArgumentParser(description="CFO Pulse - A/R & bank-suspense report (read-only)")
     ap.add_argument("--demo", action="store_true", help="use sample rows instead of reading Tally")
-    ap.add_argument("--from", dest="d_from", default="2026-04-01")
-    ap.add_argument("--to", dest="d_to", default="2026-10-24")
+    ap.add_argument("--from", dest="d_from", default=ds.FY_FROM)
+    ap.add_argument("--to", dest="d_to", default=ds.AS_OF, help="as-of date (default: the demo date)")
     ap.add_argument("--suspense-ledger", default=SUSPENSE_LEDGER)
-    ap.add_argument("--credit-days", type=int, default=15, help="credit period used to age invoices")
+    ap.add_argument("--credit-days", type=int, default=ds.CREDIT_DAYS, help="credit period used to age invoices")
     ap.add_argument("--call-after-days", type=int, default=7)
+    ap.add_argument("--gst", action="store_true", help="also print the GSTR-2B ITC-gap section (always on with --demo)")
     ap.add_argument("--save", metavar="FILE", help="also write the report to a text file")
     a = ap.parse_args()
 
@@ -516,6 +610,16 @@ def main():
     # REPORT
     text, handoff = report(dues, suspense, actions, as_of=a.d_to, susp_balance=susp_balance)
     print(text)
+
+    if a.demo or a.gst:
+        if a.demo:
+            gv, present, cutoff = demo_gst_data()
+        else:
+            gv = [v for v in vouchers if g(v, "VOUCHERTYPENAME", "VCHTYPE").lower() == "purchase"]
+            data = load_gstr2b()
+            present, cutoff = {x["invoice_no"] for x in data["gstr2b_present"]}, date.fromisoformat(data["filing_cutoff"])
+        print(gst_section(gv, present, cutoff, as_of))
+        print()
 
     print("  HAND-OFF payload (what the next function actually receives):\n")
     print(json.dumps([a.to_handoff() for a in handoff], indent=2, ensure_ascii=False, default=str))

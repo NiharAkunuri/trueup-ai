@@ -4,7 +4,7 @@ Porting the CFO Pulse / `bolna_cfo_agent` build to **Google Gemini** for the Bui
 hackathon (PS 02). Prototype due **Sun 13 Dec**.
 
 The spine you already had — Tally read/write, the `Dr == Cr` safety gate, the SQLite store, the
-multilingual "Asha" script — is unchanged. The port swaps the **voice layer** from Bolna to
+multilingual "Asha" script — is unchanged. The port moved the **voice layer** to
 **Gemini Live**, and the **post-call extraction** to **Gemini**.
 
 ---

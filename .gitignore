@@ -29,3 +29,6 @@ env/
 # Google credentials
 *-service-account.json
 gcp-key*.json
+*.db.active
+*.db-journal
+*.db-wal

@@ -1,0 +1,22 @@
+.git
+.gitignore
+.venv
+venv
+__pycache__
+*.pyc
+*.pyo
+
+# SECRETS — never copy into the image
+.env
+.env.*
+
+# local databases (the container seeds its own)
+*.db
+*.db-journal
+*.sqlite
+*.sqlite3
+
+.DS_Store
+thumbnails*.jpg
+*.log
+nohup.out

@@ -42,10 +42,10 @@ gcloud auth application-default set-quota-project YOUR_PROJECT_ID
 - Check billing is attached: `gcloud billing projects describe YOUR_PROJECT_ID` → should print `billingEnabled: true`.
 
 ### 1.4 Fill `.env`
-Your existing `.env` is the old Bolna-era one (it has no Gemini lines), so back it up and start from the new template:
+Your existing `.env` may predate the Gemini port, so back it up and start from the new template:
 ```bash
 cd ~/Documents/bolna_cfo_agent
-cp .env .env.bak-bolna
+cp .env .env.bak
 cp .env.example .env
 open -e .env
 ```
@@ -58,7 +58,7 @@ GEMINI_LIVE_MODEL=gemini-live-2.5-flash
 GEMINI_TEXT_MODEL=gemini-2.5-flash
 GEMINI_VOICE=Aoede
 ```
-(The Tally lines are done in Part 3. Bolna keys are optional — copy from `.env.bak-bolna` only if you want phone mode.)
+(The Tally lines are done in Part 3.) Delete `.env.bak` once you've checked the new `.env`, because it may hold old keys.
 
 **Gotcha:** variables already exported in your shell win over `.env`. If something looks ignored, run `env | grep -E 'GOOGLE|TALLY'` and `unset` stale ones.
 
@@ -117,7 +117,7 @@ netstat -an | findstr :9000
 `0.0.0.0:9000  LISTENING` = reachable from other machines (good). `127.0.0.1:9000` only = localhost-only (see Troubleshooting).
 
 ### 2.4 Educational-mode date restriction
-If TallyPrime is the free **Educational Mode** (trial), vouchers can only be dated on the **1st, 2nd or last day of the month**. Reads work for any date, but test writes dated e.g. 15-Oct will be rejected. For writes, date vouchers on those days (e.g. 2026-10-01, 2026-10-02, 2026-10-31) — or use a licensed/Silver/Gold copy.
+If TallyPrime is the free **Educational Mode** (trial), vouchers can only be dated on the **1st or 2nd of the month**. Reads work for any date, but test writes dated e.g. 15-Oct will be rejected. For writes, date vouchers on those days (e.g. 2026-10-01, 2026-10-02, 2026-10-31) — or use a licensed/Silver/Gold copy.
 
 ---
 
@@ -217,6 +217,6 @@ Checklist: ☐ Gemini text call prints OK ☐ `extract.py --demo` returns JSON �
 | Works on `localhost:9000` on Windows, not from Mac | Same as above — it's almost always the firewall rule or localhost-only binding. |
 | Mac can't find `tailscale` command | Use `/Applications/Tailscale.app/Contents/MacOS/Tailscale`, or just check the menu-bar app shows Connected. |
 | Report empty / "company not found" | `SELLER_COMPANY` doesn't match exactly, wrong company loaded in Tally, or date range outside the FY. |
-| Tally write rejected on a date | Educational Mode: use 1st, 2nd or last day of the month (2.4). |
+| Tally write rejected on a date | Educational Mode: use 1st or 2nd of the month (2.4). |
 | Port 8000 already in use | `uvicorn gemini_live:app --port 8001` and open `:8001`. |
 | Mic doesn't work on the call page | Use `http://localhost:8000` (not an IP) in Chrome and allow mic access. |
